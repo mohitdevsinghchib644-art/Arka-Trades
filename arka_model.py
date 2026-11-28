@@ -25,6 +25,9 @@ Stage 37 (28 Nov 2026) gives every book a stop AND a target, chosen on 2019-24 a
 intraday shorts 0.75 / 2 ATR from the open, intraday longs (paper) 0.5 / 0.5, swing longs 1.5 / 4 with the keep rule, swing
 shorts 1.5 / 2.5. Levels are on NSE's tick grid. Backtest numbers for the website's 60-session paper check ("audit"), futures
 lots, contract months and the F&O ban list travel in live.json, and the evening plan goes to Telegram when its two secrets are set.
+Stage 38 (28 Nov 2026, evening): the intraday shorts take FIVE names instead of ten, and the day model learns the fall in ATR units. Chosen from a
+search of 1,000 configurations by what held in 2019-24, in 2025-26, in every year and on five-minute prices; the best single backtest was not taken.
+The intraday book also carries 1,000 simulated years (how wide luck is) and its own, larger trial count for the deflated Sharpe.
 Files written to arka_data/model/: model.json (the page), charts.json (candles and trade marks), log.csv (every night's
 picks as they were issued: the real forward record), live.json (what the website's journal and alerts read), calls.csv, tg_sent.txt.
 
@@ -56,7 +59,8 @@ STOP_K, TGT_K, HOLD, COST = 1.5, 2.5, 5, 0.0015
 FIRST, UNSEEN = "2019-01-01", "2025-01-01"          # first scored day · start of the period no choice was made on
 STEP, PURGE, SEEDS = 63, 6, (7, 11)
 FORWARD_DAYS = 60                                     # sessions of signals logged before the open that a book needs before it can be approved
-MAX_TRAIN, SECTOR_CAP, TRIALS = 220_000, 3, 311        # TRIALS: every rule variant ever compared on this data, for the deflated Sharpe (160 after the first 28 Nov 2026 round, 230 after the second, 311 after the stop/target round of stage 37)
+MAX_TRAIN, SECTOR_CAP, TRIALS = 220_000, 3, 340        # TRIALS: every rule variant ever compared on this data, for the deflated Sharpe (160 after the first 28 Nov 2026 round, 230 after the second, 311 after the stop/target round of stage 37, 340 after the research rounds of 28 Nov 2026)
+TRIALS_DAY = 1340                                     # the intraday book's own count: the 340 and the 1,000-configuration search that produced stage 38
 KEEP_RANK, MAX_HOLD, TGT_L = 80, 20, 4.0                # long book (from 28 Nov 2026): a trade is kept while the model still ranks the stock in its top KEEP_RANK,
                                                        # stage 37 adds a TGT_L ATR target (chosen on 2019-24 among target-bearing rules; it costs ~2 points a year there and ~0.5 unseen),
                                                        # at most MAX_HOLD sessions, with the same stop. Same signals, fewer round trips: 0.30% every 5 sessions was ~15% a year of cost
@@ -323,12 +327,12 @@ def _ninv(p):                                         # inverse normal, Acklam's
     return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1)
 
 
-def cstats(c):
+def cstats(c, trials=None):
     r = np.diff(c) / c[:-1]; yrs = max(len(c) / 250, 1e-9); sd = r.std(); dn = r[r < 0]; dd = float((c / np.maximum.accumulate(c) - 1).min()); cagr = float((c[-1] / c[0]) ** (1 / yrs) - 1)
     sr = float(r.mean() / sd) if sd > 0 else 0.0; n = len(r); dsr = None
     if sd > 0 and n > 60:                             # deflated Sharpe: the chance the true Sharpe is above what the best of TRIALS lucky tries would show
         z = (r - r.mean()) / sd; sk, ku = float((z ** 3).mean()), float((z ** 4).mean()); e = 0.5772156649
-        sr0 = math.sqrt(1 / n) * ((1 - e) * _ninv(1 - 1 / TRIALS) + e * _ninv(1 - 1 / (TRIALS * math.e)))
+        K_ = trials or TRIALS; sr0 = math.sqrt(1 / n) * ((1 - e) * _ninv(1 - 1 / K_) + e * _ninv(1 - 1 / (K_ * math.e)))
         den = math.sqrt(max(1e-12, 1 - sk * sr + (ku - 1) / 4 * sr * sr)); dsr = round(_ncdf((sr - sr0) * math.sqrt(n - 1) / den) * 100, 1)
     under = c / np.maximum.accumulate(c) < 1 - 1e-12; ddlen = run = 0
     for u_ in under: run = run + 1 if u_ else 0; ddlen = max(ddlen, run)
@@ -412,7 +416,14 @@ def forward_days():
         return 0
 
 
-DAY_N, DAY_COST, DAY_STOP, DAY_TGT = 10, 0.0016, 0.75, 2.0   # the day book: names a day, cost of one round trip (sell and buy back), stop and target in ATRs from the open
+DAY_N, DAY_COST, DAY_STOP, DAY_TGT = 5, 0.0016, 0.75, 2.0    # the day book: names a day, cost of one round trip (sell and buy back), stop and target in ATRs from the open
+# Stage 38 (28 Nov 2026): FIVE names instead of ten, and the day model learns the fall in units of each stock's own ATR. Both came out of a search of
+# 1,000 configurations (names, sizing, blend, sector cap, stop, target, sizing by market condition, four versions of the day model). The single best
+# backtest was NOT taken: it made 149% a year in 2019-24 and 60% in 2025-26. Only the two effects that held in both periods, year by year and on
+# five-minute prices were kept; every other setting stays as in stage 37. The numbers below are frozen from that search and shown on the Method tab.
+SEARCH38 = {"date": "2026-11-28", "tried": 1000, "grid": 46656, "beat_return_both": 641, "beat_sharpe_both": 347, "best_backtest": {"design": 149.1, "unseen": 59.6}, "s37": {"design": 81.3, "unseen": 51.6, "sharpe": [3.08, 2.67], "maxdd": [-14.9, -9.3]},
+            "new": {"design": 122.7, "unseen": 88.5, "sharpe": [3.99, 3.73], "maxdd": [-14.4, -7.1]}, "t": {"design": 4.42, "wf": 5.11, "unseen": 3.45}, "years_ahead": 8, "m5": {"sessions": 465, "new": 0.253, "s37": 0.158, "t": 3.39},
+            "sim_year_beats": 96.1, "note": "The two changes were put together after the search results were seen, so 2025-26 is not a clean test of them. The paper journal is."}
 # Stage 37: stop 0.75 ATR and target 2 ATR, chosen on 2019-24 daily bars and the first 60% of five-minute days only (stage 36: stop 1 ATR, no target).
 # On daily bars the stop is assumed first when both are inside the day's range; five-minute bars resolve the order (stops placed at 9:20).
 DAY_X = ("i1", "i5", "i20", "n1", "n5", "n20", "up20", "dn20", "oh20")      # the day model's own readings: open-to-close and overnight returns over 1, 5 and 20 sessions, the usual rise and fall from the open, how often the open was the day's high
@@ -430,9 +441,9 @@ def day_frame(D, P):
 
 
 def walk_day(D, F, say=print):
-    """A third model, for the day book only: it learns the next session's open-to-close fall (against that day's average stock),
+    """A third model, for the day book only: it learns the next session's open-to-close fall in units of the stock's own ATR (against that day's average stock; stage 38),
     walk-forward on the same calendar as the other two. Scored only on sessions after its training data."""
-    X = [c for c in D.columns if c not in NOT_X and c not in ("score", "score_s")]; W = pd.concat([D[X], F[list(DAY_X)]], axis=1); X = list(W.columns); yd = -(F.c1x / F.o1x - 1); y = yd - yd.groupby(D.date).transform("mean")
+    X = [c for c in D.columns if c not in NOT_X and c not in ("score", "score_s")]; W = pd.concat([D[X], F[list(DAY_X)]], axis=1); X = list(W.columns); yd = -(F.c1x / F.o1x - 1) / (D.atr / D.c); y = yd - yd.groupby(D.date).transform("mean")
     days = np.array(sorted(D.date.unique())); i0 = int(np.searchsorted(days, np.datetime64(FIRST))); rng = np.random.default_rng(3); out = pd.Series(np.nan, index=D.index)
     for a in range(i0, len(days), STEP):
         te = ((D.date >= days[a]) & (D.date <= days[min(a + STEP, len(days)) - 1])).to_numpy(); past = np.flatnonzero((D.date <= days[a - 3]).to_numpy() & y.notna().to_numpy())      # the target is known one session later, so two sessions are left out before the test block
@@ -480,12 +491,12 @@ def day_book(D, F, days, t0, tu, call=None):
     rise again overnight ("tug of war", Lou, Polk and Skouras 2019). So this book sells the DAY_N best ranks at the next open and buys
     them back at that day's close: no position is held overnight. Every day, no gauge, no regime rule. Returns the record and the history of picks."""
     S = pd.DataFrame({"t": D.t.to_numpy(), "sym": D.sym.to_numpy(), "sc": D.score_s.to_numpy(), "sd": D.score_d.to_numpy(), "atr": D.atr.to_numpy(), "o": F.o1x.to_numpy(), "h": F.h1x.to_numpy(), "l": F.l1x.to_numpy(), "c": F.c1x.to_numpy()}); S = day_rank(S[(S.t >= t0) & S.sc.notna()])
-    hist = S[S.rk <= 2 * DAY_N]; T = S[(S.rk <= DAY_N) & (S.o > 0) & (S.c > 0)].copy()
+    hist = S[S.rk <= max(20, 2 * DAY_N)]; T = S[(S.rk <= DAY_N) & (S.o > 0) & (S.c > 0)].copy()
     T["gross"] = -(T.c / T.o - 1); hit = T.h >= T.o + DAY_STOP * T.atr; thit = ~hit & (T.l <= T.o - DAY_TGT * T.atr); T["r"] = day_exit(T.o, T.h, T.l, T.c, T.atr, -1, DAY_STOP, DAY_TGT); span = np.arange(t0 + 1, len(days))
     cs_ = np.full(len(days), np.nan) if call is None else np.asarray(call, float); size = lambda tt: np.where(cs_[np.asarray(tt, int)] == 1, DAY_BULL_SIZE, 1.0)      # half size the day after a BULLISH NIFTY call
-    def daily(cost, col="r", frame=T, sized=True):
+    def daily(cost, col="r", frame=T, sized=True, n=DAY_N):
         w = size(frame.t) if sized else 1.0
-        g = ((frame[col] - cost) * w).groupby(frame.t).sum() / DAY_N; g.index = g.index + 1; return g.reindex(span).fillna(0).to_numpy()
+        g = ((frame[col] - cost) * w).groupby(frame.t).sum() / n; g.index = g.index + 1; return g.reindex(span).fillna(0).to_numpy()
     x = daily(DAY_COST); x_full = daily(DAY_COST, sized=False); a = span < tu; curve = np.concatenate([[1.0], np.cumprod(1 + x)]); cut = int(a.sum()) + 1
     cspan = cs_[span - 1]; by_call = {nm_: {lab: f_(x_full[m & (cspan == sv)].mean() * 100, 3) for lab, sv in (("bull", 1), ("chop", 0), ("bear", -1))} for nm_, m in (("design", a), ("unseen", ~a))}
     part = lambda v: {"days": int(len(v)), "won": f_((v > 0).mean() * 100, 0), "avg": f_(v.mean() * 100, 3)} if len(v) else None
@@ -495,9 +506,14 @@ def day_book(D, F, days, t0, tu, call=None):
     two = lambda v: {"design": cstats(eq(v[a]))["cagr"], "unseen": cstats(eq(v[~a]))["cagr"] if (~a).sum() > 20 else None}
     cf = np.concatenate([[1.0], np.cumprod(1 + x_full)]); tr_ = T.r - DAY_COST; td = (T.t + 1 < tu).to_numpy()
     trades = {nm_: {"n": int(m.sum()), "avg": f_(tr_[m].mean() * 100, 3), "sd": f_(tr_[m].std() * 100, 3), "won": f_((tr_[m] > 0).mean() * 100, 0)} if m.any() else None for nm_, m in (("design", td), ("unseen", ~td))}
-    out = {"rules": {"n": DAY_N, "cost": DAY_COST * 100, "stop_atr": DAY_STOP, "target_atr": DAY_TGT, "sector_cap": SECTOR_CAP, "bull_size": DAY_BULL_SIZE},
-           "audit": audit_stats(tr_.to_numpy(), (T.t + 1).to_numpy(), tu), "targets_hit": f_(thit.mean() * 100, 1), "record": {"design": cstats(curve[:cut]), "unseen": cstats(curve[cut - 1:]) if (~a).sum() > 20 else None, "all": cstats(curve)},
-           "record_full": {"design": cstats(cf[:cut]), "unseen": cstats(cf[cut - 1:]) if (~a).sum() > 20 else None}, "by_call": by_call, "trades": trades,
+    T10 = S[(S.rk <= 10) & (S.o > 0) & (S.c > 0)].copy(); T10["r"] = day_exit(T10.o, T10.h, T10.l, T10.c, T10.atr, -1, DAY_STOP, DAY_TGT); x10 = daily(DAY_COST, "r", T10, n=10)      # the same model with ten names, for comparison
+    def sims(v, B=1000, blk=10, n=250):                 # 1,000 one-year paths drawn in 10-session blocks from the book's own days: how wide luck is
+        if len(v) < 120: return None
+        g_ = np.random.default_rng(38); st = g_.integers(0, len(v) - blk + 1, size=(B, n // blk)); r_ = v[(st[:, :, None] + np.arange(blk)[None, None, :]).reshape(B, -1)]; tot = np.prod(1 + r_, 1) - 1; e_ = np.cumprod(1 + r_, 1); dd_ = (e_ / np.maximum.accumulate(e_, 1) - 1).min(1)
+        return {"n": B, "median": f_(float(np.median(tot)) * 100, 0), "p5": f_(float(np.quantile(tot, 0.05)) * 100, 0), "p95": f_(float(np.quantile(tot, 0.95)) * 100, 0), "loss": f_(float((tot < 0).mean()) * 100, 1), "dd": f_(float(np.median(dd_)) * 100, 1), "dd95": f_(float(np.quantile(dd_, 0.05)) * 100, 1)}
+    out = {"rules": {"n": DAY_N, "cost": DAY_COST * 100, "stop_atr": DAY_STOP, "target_atr": DAY_TGT, "sector_cap": SECTOR_CAP, "bull_size": DAY_BULL_SIZE, "trials": TRIALS_DAY, "label": "atr"}, "ten": two(x10), "sims": {"all": sims(x), "unseen": sims(x[~a])}, "search": SEARCH38,
+           "audit": audit_stats(tr_.to_numpy(), (T.t + 1).to_numpy(), tu), "targets_hit": f_(thit.mean() * 100, 1), "record": {"design": cstats(curve[:cut], TRIALS_DAY), "unseen": cstats(curve[cut - 1:], TRIALS_DAY) if (~a).sum() > 20 else None, "all": cstats(curve, TRIALS_DAY)},
+           "record_full": {"design": cstats(cf[:cut], TRIALS_DAY), "unseen": cstats(cf[cut - 1:], TRIALS_DAY) if (~a).sum() > 20 else None}, "by_call": by_call, "trades": trades,
            "daily": {"design": part(x[a]), "unseen": part(x[~a])}, "gross": {"design": f_(T[T.t < tu - 1].gross.mean() * 100, 3), "unseen": f_(T[T.t >= tu - 1].gross.mean() * 100, 3)}, "stopped": f_(hit.mean() * 100, 0),
            "costs": [{"cost": c * 100, **two(daily(c))} for c in (0.0010, 0.0016, 0.0020, 0.0030, 0.0040)], "random": two(xr), "short_score_only": two(xo),
            "ranks": [{"from": lo, "to": hi, "design": f_(-(v[v.t < tu - 1].c / v[v.t < tu - 1].o - 1).mean() * 100, 3), "unseen": f_(-(v[v.t >= tu - 1].c / v[v.t >= tu - 1].o - 1).mean() * 100, 3)} for lo, hi in ((1, 5), (6, 10), (11, 20), (21, 40), (41, 80), (81, 999)) for v in [S[(S.r0 >= lo) & (S.r0 <= hi) & (S.o > 0)]]],
@@ -832,9 +848,9 @@ def build(P, say=print):
     dl, dl_picks, dl_hist = day_long_book(D, days, t0, tu)
     out["day_long"] = {**dl, "picks": dl_picks, "status": "test", "status_why": "The buy-limit shape worked on daily prices in 2019-24, but on five-minute prices it has lost money since August 2025, with or without a target. Paper only: the journal follows it so you can see whether it recovers."}
     out["nifty"] = nc
-    cdy = day.pop("_curve"); n_ = min(len(cl), len(cdy))                # the long book and the day book on the same capital: long positions overnight, the ten shorts only inside the day
+    cdy = day.pop("_curve"); n_ = min(len(cl), len(cdy))                # the long book and the day book on the same capital: long positions overnight, the intraday shorts only inside the day
     ld = lambda a, b: 1 + (cl[a - t0:b - t0] / cl[a - t0] - 1) + (cdy[a - t0:b - t0] / cdy[a - t0] - 1); cb2 = {k: (a, min(b, t0 + n_)) for k, (a, b) in cb.items()}
-    day["with_long"] = {"record": {k: {"from": str(days[a])[:10], "to": str(days[b - 1])[:10], **cstats(ld(a, b))} for k, (a, b) in cb2.items()},
+    day["with_long"] = {"record": {k: {"from": str(days[a])[:10], "to": str(days[b - 1])[:10], **cstats(ld(a, b), TRIALS_DAY)} for k, (a, b) in cb2.items()},
                         "corr": f_(np.corrcoef(np.diff(cl[:n_]) / cl[:n_ - 1], np.diff(cdy[:n_]) / cdy[:n_ - 1])[0, 1], 2), "years": []}
     for y in sorted({str(d)[:4] for d in days[t0:last_full]}):
         a, b = max(t0, int(np.searchsorted(days, np.datetime64(y + "-01-01")))), min(last_full, t0 + n_, int(np.searchsorted(days, np.datetime64(str(int(y) + 1) + "-01-01"))))
@@ -882,6 +898,11 @@ def save(out, charts):
         cl.write_text(txt)
 
 
+def frac_words(n):
+    """A book split over n names, in words: the intraday book has five since stage 38."""
+    return {5: "a fifth", 10: "a tenth"}.get(n, f"1/{n}" if n else "a tenth")
+
+
 def telegram_plan(out):
     """The evening plan for the next session, sent to Telegram from the Arka Model job (GitHub secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID,
     the same ones the Daily brief uses). Sent once a model day: the late run at 23:50 does not send it again. Exact stops and targets follow at
@@ -908,7 +929,7 @@ def telegram_plan(out):
     Y = out.get("day")
     if Y and Y.get("picks"):
         R = Y["rules"]; half = Y.get("size", 1) < 1
-        L += ["", f"9:00-9:05 am · INTRADAY SHORTS · SELL · intraday (MIS) · market order in the pre-open · {len(Y['picks'])} stocks, each {'half of a tenth (bullish call: half size)' if half else 'a tenth'} of the intraday capital",
+        L += ["", f"9:00-9:05 am · INTRADAY SHORTS · SELL · intraday (MIS) · market order in the pre-open · {len(Y['picks'])} stocks, each {('half of ' + frac_words(R.get('n')) + ' (bullish call: half size)') if half else frac_words(R.get('n'))} of the intraday capital",
               f"Stop: your fill + {R['stop_atr']} ATR · target: fill - {R['target_atr']} ATR · both from 9:20 · buy back by 3:05 pm (Dhan squares off at 3:10). The F&O ban does not apply to these cash trades."]
         for x in Y["picks"]:
             L.append(f" {x['rank']:>2} {x['sym']} close {fm(x['close'])} · stop ~{fm(x.get('stop_at_close'))} (fill + {fm(x['atr'] * R['stop_atr'])}) · target ~{fm(x.get('target_at_close'))} (fill - {fm(x['atr'] * R['target_atr'])})")
