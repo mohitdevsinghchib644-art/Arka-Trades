@@ -1,4 +1,4 @@
-// Arka Trades · API (stage 37: exact stops and targets for every book, trade alerts on the website and Telegram, sizing and the 60-session check). Runs on Cloudflare for every request to /api/*.
+// Arka Trades · API (stage 38: the intraday book sizes by its own number of names; stage 37: exact stops and targets for every book, trade alerts on the website and Telegram, sizing and the 60-session check). Runs on Cloudflare for every request to /api/*.
 // Secrets are read by NAME from the Cloudflare project settings and never sent to the browser:
 //   ADMIN_USER, ADMIN_PASS, MEMBER_USER, MEMBER_PASS, AUTH_SECRET   sign-in (same names and values as in Streamlit)
 //   SUPABASE_URL, SUPABASE_KEY                                      watchlist storage (same as in Streamlit)
@@ -860,12 +860,13 @@ export function cleanSettings(b) {
   for (const k of Object.keys(SET_DEF.tg)) o.tg[k] = B(b.tg && b.tg[k], SET_DEF.tg[k]);
   return o;
 }
-// Equal slots as in the backtests: a tenth of a book's value per stock (half the day after a bullish NIFTY call for the intraday shorts), sized so that an
+// Equal slots as in the backtests: a tenth of a swing book's value per stock, and the intraday book's value divided by its number of names (o.n: five since
+// stage 38; half the day after a bullish NIFTY call), sized so that an
 // open `slip`% worse than the price still fits. Futures go in whole lots and are never rounded up. risk = the loss at the stop, slippage included.
 export function sizeOf(S, book, price, atr, o = {}) {
   const slip = (S.slip || 0) / 100, base = book === "day" ? S.day_size : book === "long" ? S.long_size : S.short_size, sk = o.sk ?? (book === "day" ? 0.75 : 1.5);
   if (!(base > 0) || !(price > 0) || !(atr > 0)) return null;
-  const slot = (base / 10) * (o.half ? 0.5 : 1), per = sk * atr + price * slip;
+  const slot = (base / (o.n > 0 ? o.n : 10)) * (o.half ? 0.5 : 1), per = sk * atr + price * slip;
   if (book === "short") {
     const lot = o.lot || 0; if (!lot) return { slot, lots: 0, note: "lot size not known" };
     const lv_ = lot * price, fit = Math.floor(slot / lv_); let n = fit; if (S.max_loss > 0) n = Math.min(n, Math.floor(S.max_loss / (per * lot)));
@@ -974,9 +975,9 @@ export function planAlert(L, S, today, gate) {
   if (n.call) add(`NIFTY call: ${n.call[0] + n.call.slice(1).toLowerCase()}${n.weak ? " (weak: NIFTY is above its 200-day average, where bullish calls had no edge)" : ""}${n.pct != null ? ` · score at its ${ord(Math.round(n.pct))} percentile` : ""}. No NIFTY trade.`);
   const dp = D.picks || [];
   if (dp.length && S.books.day !== false) {
-    add("", ""); add(`INTRADAY SHORTS · SELL · intraday (MIS) · market order · ${half ? "half size (bullish call)" : "a tenth of the intraday book each"}${gate && gate.day ? " · " + gateTxt(gate.day) : ""}`);
+    add("", ""); add(`INTRADAY SHORTS · SELL · intraday (MIS) · market order · ${half ? "half size (bullish call)" : `${DR.n === 5 ? "a fifth" : DR.n > 0 && DR.n !== 10 ? "1/" + DR.n : "a tenth"} of the intraday book each`}${gate && gate.day ? " · " + gateTxt(gate.day) : ""}`);
     add(`Stop: your fill + ${DR.stop_atr} ATR${DR.target_atr ? ` · target: fill − ${DR.target_atr} ATR` : ""} · placed after 9:15 (exact prices at 9:16) · buy back by 3:05 pm`);
-    for (const x of dp) { const z = sizeOf(S, "day", x.close, x.atr, { half, sk: DR.stop_atr }), base = ` ${x.rank} ${x.sym}${x.close ? ` · close ${fp(x.close)}` : ""} · stop fill + ${fo(DR.stop_atr * x.atr)}${DR.target_atr ? ` · target fill − ${fo(DR.target_atr * x.atr)}` : ""}`;
+    for (const x of dp) { const z = sizeOf(S, "day", x.close, x.atr, { half, sk: DR.stop_atr, n: DR.n }), base = ` ${x.rank} ${x.sym}${x.close ? ` · close ${fp(x.close)}` : ""} · stop fill + ${fo(DR.stop_atr * x.atr)}${DR.target_atr ? ` · target fill − ${fo(DR.target_atr * x.atr)}` : ""}`;
       if (z && z.qty > 0) money.day += z.margin; add(base, base + (z ? (z.qty > 0 ? ` · sell ${z.qty} (${fr(z.value)}, margin ${fr(z.margin)}, loss at stop ${fr(z.risk)})` : ` · ${z.note}`) : "")); }
   }
   const pk = L.picks || [], ex = L.exits_open || [], last = L.last_session || [];
