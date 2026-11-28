@@ -5,7 +5,7 @@ Nothing here is a signal: an idea is only reported as "holds" when it makes mone
 both halves of it (the first 60% of days is where an idea is allowed to look good, the last 40% has to confirm it).
 
 The list was fixed before any five-minute data was seen, from published research and from the daily-data finding:
-  1. Intraday book      the model's ten best short ranks, sold for the day. Daily data says they fall from the open to the
+  1. Intraday book      the model's five best short ranks (ten until stage 37), sold for the day. Daily data says they fall from the open to the
                         close. This checks it on real five-minute prices and shows how much is left when the sale is late.
   2. Opening range      "stocks in play" (Zarattini, Barbon, Aziz 2024): the ten stocks with the highest opening volume
                         against their own usual opening volume, traded in the direction of the first candle on a break of it.
@@ -29,9 +29,10 @@ DAYX = 69                                            # the intraday book buys ba
 COST_DAY, COST_ORB, COST_IX = 0.0016, 0.0010, 0.0004  # one round trip: cash day trade as in the daily test · day trade with small size · index futures
 INDEX = ("NIFTY", "BANKNIFTY")
 FOUND, NEED = "2026-11-27", 120                       # ideas found by looking at the data up to this day are judged only on sessions after it, once there are this many
+DAY_NAMES = 5                                         # the intraday book's names since stage 38 (28 Nov 2026); ten before
 DAY_STOP, DAY_TGT = 0.75, 2.0                         # the intraday shorts' rule since stage 37 (28 Nov 2026), chosen on 2019-24 daily bars and the first 60% of these days
 DAYL_STOP, DAYL_TGT = 0.5, 0.5                        # the intraday longs' rule since stage 37 (paper only)
-G_DAY, G_RISK, G_IDEA = "Intraday book: ten best short ranks, sold for the day", "Intraday book: risk rules (sold at 9:15)", "Intraday book: ideas found in this data, followed from here on (not rules yet)"
+G_DAY, G_RISK, G_IDEA = "Intraday book: five best short ranks, sold for the day", "Intraday book: risk rules (sold at 9:15)", "Intraday book: ideas found in this data, followed from here on (not rules yet)"
 G_LONG = "Intraday longs: buy limits 1% under the close on the 40 best long ranks"
 
 
@@ -122,38 +123,44 @@ def run(days, syms, A, picks, lpicks=None):
     # 1 · the day book on five-minute prices
     if picks is not None and len(picks):
         sidx = {s: i for i, s in enumerate(syms)}; sig = sorted(picks.date.unique()); by = {d: g for d, g in picks.groupby("date")}; entries = {"9:15 (the open)": 0, "9:20": 1, "9:30": 3, "10:00": 9}; daily = {k: [] for k in entries}; paths, n_tr, used = [], 0, 0
-        live37, n37, s37, t37 = [], 0, 0, 0; risk = {"stop": [], "basket": []}; n_stop = n_bask = 0; late, n_late = [], 0; top5, nogap, n5, n_ng, n_skip = [], [], 0, 0, 0
+        live37, n37, s37, t37 = [], 0, 0, 0; risk = {"stop": [], "basket": []}; n_stop = n_bask = 0; late, n_late = [], 0; top5, nogap, n5, n_ng, n_skip = [], [], 0, 0, 0; ten, n10 = [], 0
         for di in range(nd):
             prior = [x for x in sig if x < days[di]]
             if not prior or (di > 0 and prior[-1] != days[di - 1]) or (di == 0 and (pd.Timestamp(str(days[di])) - pd.Timestamp(str(prior[-1]))).days > 5):
                 for k in entries: daily[k].append(np.nan)
                 for k in risk: risk[k].append(np.nan)
-                late.append(np.nan); top5.append(np.nan); nogap.append(np.nan); live37.append(np.nan); continue
-            g = by[prior[-1]]; g = g[(g["rank"] <= 10) & g.sym.isin(sidx)]; ix = [sidx[s] for s in g.sym]; rks = g["rank"].to_numpy(); used += 1
+                late.append(np.nan); top5.append(np.nan); nogap.append(np.nan); live37.append(np.nan); ten.append(np.nan); continue
+            g = by[prior[-1]]; g10 = g[(g["rank"] <= 10) & g.sym.isin(sidx)]; g = g[(g["rank"] <= DAY_NAMES) & g.sym.isin(sidx)]; ix = [sidx[s] for s in g.sym]; rks = g["rank"].to_numpy(); used += 1
             ma = g["atr"].to_numpy(float) if "atr" in g else np.full(len(ix), np.nan); ma = np.where(np.isfinite(ma) & (ma > 0), ma, atr[di, ix])      # the model's ATR (what the alerts use), else this file's own
             for k, b in entries.items():
-                e = o[di, ix, b].astype("float64"); x = cf[di, ix, DAYX].astype("float64"); r = -(x / e - 1) - COST_DAY; r = r[np.isfinite(r)]; daily[k].append(r.sum() / 10 if len(r) else np.nan); n_tr += len(r) if b == 0 else 0
+                e = o[di, ix, b].astype("float64"); x = cf[di, ix, DAYX].astype("float64"); r = -(x / e - 1) - COST_DAY; r = r[np.isfinite(r)]; daily[k].append(r.sum() / DAY_NAMES if len(r) else np.nan); n_tr += len(r) if b == 0 else 0
             e0 = o[di, ix, 0].astype("float64"); p = cf[di, ix, :].astype("float64") / e0[:, None] - 1; good = np.isfinite(e0)
             # the open was missed: sold at 9:20, and only the picks that fell 0.5% or more in their first five minutes (found in the data on 27 Nov 2026 and followed since then)
             e1 = o[di, ix, 1].astype("float64"); fall = c[di, ix, 0].astype("float64") / e0 - 1; m1 = np.isfinite(e1) & np.isfinite(fall) & (fall <= -0.005)
             if m1.any():
                 hi1 = np.fmax.reduce(np.nan_to_num(h[di, ix, 1:DAYX + 1].astype("float64"), nan=-1.0), axis=1); lim1 = atr[di, ix] / e1; lim1 = np.where(np.isfinite(lim1) & (lim1 > 0), lim1, 9.0)
-                r1 = np.where(hi1 >= e1 * (1 + lim1), -lim1, -(cf[di, ix, DAYX].astype("float64") / e1 - 1)) - COST_DAY; late.append(float(np.nansum(r1[m1])) / 10); n_late += int(m1.sum())
+                r1 = np.where(hi1 >= e1 * (1 + lim1), -lim1, -(cf[di, ix, DAYX].astype("float64") / e1 - 1)) - COST_DAY; late.append(float(np.nansum(r1[m1])) / DAY_NAMES); n_late += int(m1.sum())
             else: late.append(0.0)
             # the rule since stage 37: stop 0.75 ATR over the sale price and target 2 ATR under it, both placed at 9:20
             if good.any():
                 aa = np.where(np.isfinite(ma[good]) & (ma[good] > 0), ma[good], 9e9); r37, why37 = sltp(o, h, l, cf, di, np.asarray(ix)[good], e0[good], aa, -1, DAY_STOP, DAY_TGT)
-                live37.append(float(np.nansum(r37 - COST_DAY)) / 10); n37 += int(len(r37)); s37 += int((why37 == 1).sum()); t37 += int((why37 == 2).sum())
+                live37.append(float(np.nansum(r37 - COST_DAY)) / DAY_NAMES); n37 += int(len(r37)); s37 += int((why37 == 1).sum()); t37 += int((why37 == 2).sum())
             else: live37.append(np.nan)
+            # for comparison: ten names at half the size each (the book until stage 37), same stop and target
+            ix10 = np.array([sidx[s_] for s_ in g10.sym], dtype=int); e10 = o[di, ix10, 0].astype("float64") if len(ix10) else np.array([]); ok10 = np.isfinite(e10)
+            if ok10.any():
+                a10 = g10["atr"].to_numpy(float) if "atr" in g10 else np.full(len(ix10), np.nan); a10 = np.where(np.isfinite(a10) & (a10 > 0), a10, atr[di, ix10]); a10 = np.where(np.isfinite(a10[ok10]) & (a10[ok10] > 0), a10[ok10], 9e9)
+                r10, _ = sltp(o, h, l, cf, di, ix10[ok10], e10[ok10], a10, -1, DAY_STOP, DAY_TGT); ten.append(float(np.nansum(r10 - COST_DAY)) / 10); n10 += int(len(r10))
+            else: ten.append(np.nan)
             # the stage 36 risk rules, on the trade sold at 9:15: each stock is bought back if it trades 1 ATR above its sale price; with the basket rule everything is bought back once the ten together are down 1%
             if good.any():
                 pg = p[good]; hi = np.fmax.accumulate(np.nan_to_num(h[di, ix, :].astype("float64")[good] / e0[good][:, None] - 1, nan=-9.0), axis=1); lim = (atr[di, ix][good] / e0[good]); lim = np.where(np.isfinite(lim) & (lim > 0), lim, 9.0)
                 hit = hi >= lim[:, None]; first = np.where(hit.any(axis=1), hit.argmax(axis=1), BARS); pnl = np.where(np.arange(BARS)[None, :] >= first[:, None], -lim[:, None], -pg)            # each stock's result so far, bar by bar
-                risk["stop"].append((pnl[:, DAYX] - COST_DAY).sum() / 10); n_stop += int((first <= DAYX).sum())
-                bk = np.nansum(pnl[:, :DAYX + 1], axis=0) / 10; out_bar = int(np.argmax(bk <= -0.01)) if (bk <= -0.01).any() else DAYX; risk["basket"].append((pnl[:, out_bar] - COST_DAY).sum() / 10); n_bask += int(out_bar < DAYX)
+                risk["stop"].append((pnl[:, DAYX] - COST_DAY).sum() / DAY_NAMES); n_stop += int((first <= DAYX).sum())
+                bk = np.nansum(pnl[:, :DAYX + 1], axis=0) / DAY_NAMES; out_bar = int(np.argmax(bk <= -0.01)) if (bk <= -0.01).any() else DAYX; risk["basket"].append((pnl[:, out_bar] - COST_DAY).sum() / DAY_NAMES); n_bask += int(out_bar < DAYX)
                 # two ideas found in this data, on the same trade (sold at 9:15, stop 1 ATR): only the five best ranks at twice the size; and leaving out the picks that open more than 0.3% below yesterday's close
                 res = pnl[:, DAYX] - COST_DAY; t5 = rks[good] <= 5; top5.append(float(res[t5].sum()) / 5 if t5.any() else 0.0); n5 += int(t5.sum())
-                gap = e0[good] / prevC[di, ix][good] - 1; keep = ~(gap < -0.003); nogap.append(float(res[keep].sum()) / 10); n_ng += int(keep.sum()); n_skip += int((~keep).sum())
+                gap = e0[good] / prevC[di, ix][good] - 1; keep = ~(gap < -0.003); nogap.append(float(res[keep].sum()) / DAY_NAMES); n_ng += int(keep.sum()); n_skip += int((~keep).sum())
             else:
                 for k in risk: risk[k].append(np.nan)
                 top5.append(np.nan); nogap.append(np.nan)
@@ -163,10 +170,10 @@ def run(days, syms, A, picks, lpicks=None):
             tests.append({"id": "day_" + k.split(" ")[0].replace(":", ""), "group": G_DAY, "name": f"Sold at {k}, bought back at 3:05 pm", "cost": COST_DAY * 100, **stats(daily[k], n_tr if k.startswith("9:15") else None)})
         tests.append({"id": "day_sltp", "group": G_RISK, "name": f"Stop {DAY_STOP:g} ATR over the sale price, target {DAY_TGT:g} ATR under it, both from 9:20, out at 3:05 pm (the rule now)", "cost": COST_DAY * 100, **stats(live37, n37), "note": f"{s37:,} stops and {t37:,} targets in {n37:,} trades", "live": True})
         tests.append({"id": "day_stop", "group": G_RISK, "name": "Each stock bought back if it trades 1 ATR above the sale price (the stage 36 rule)", "cost": COST_DAY * 100, **stats(risk["stop"], n_tr), "note": f"{n_stop} stops hit"})
-        tests.append({"id": "day_basket", "group": G_RISK, "name": "The stage 36 stop, and everything bought back once the ten together are down 1%", "cost": COST_DAY * 100, **stats(risk["basket"], n_tr), "note": f"the basket rule ended {n_bask} days early"})
-        tests.append(later({"id": "day_top5", "group": G_IDEA, "name": "Only the five best ranks, twice the size each, stop 1 ATR", "cost": COST_DAY * 100, **stats(top5, n5), "note": "half as many stocks, so one bad stock hurts twice as much"}, top5, days))
+        tests.append({"id": "day_basket", "group": G_RISK, "name": "The stage 36 stop, and everything bought back once the book is down 1%", "cost": COST_DAY * 100, **stats(risk["basket"], n_tr), "note": f"the basket rule ended {n_bask} days early"})
+        tests.append({"id": "day_ten", "group": G_RISK, "name": "Ten names at half the size each (the book until stage 37), same stop and target", "cost": COST_DAY * 100, **stats(ten, n10), "note": "for comparison: stage 38 took five names because the best ranks fall more"})
         tests.append(later({"id": "day_nogap", "group": G_IDEA, "name": "Leaving out the picks that open more than 0.3% below yesterday's close, stop 1 ATR", "cost": COST_DAY * 100, **stats(nogap, n_ng), "note": f"{n_skip:,} of {n_ng + n_skip:,} trades left out, their slots stay empty"}, nogap, days))
-        tests.append(later({"id": "day_920_fell", "group": G_IDEA, "name": "The open was missed: sold at 9:20, only the picks that fell 0.5% or more in their first five minutes, stop 1 ATR", "cost": COST_DAY * 100, **stats(late, n_late), "note": "most of the ten slots stay empty"}, late, days))
+        tests.append(later({"id": "day_920_fell", "group": G_IDEA, "name": "The open was missed: sold at 9:20, only the picks that fell 0.5% or more in their first five minutes, stop 1 ATR", "cost": COST_DAY * 100, **stats(late, n_late), "note": "most of the slots stay empty"}, late, days))
         if lpicks is not None and len(lpicks):         # 1b · intraday LONGS: a pre-open buy limit fills at the opening price only if the stock opens at or under it
             lsig = sorted(lpicks.date.unique()); lby = {d: g for d, g in lpicks.groupby("date")}; lres = {0: [], 1: []}; n_fill = ls_ = lt_ = 0
             for di in range(nd):
@@ -191,7 +198,7 @@ def run(days, syms, A, picks, lpicks=None):
             tests.append({"id": "daylong_920", "group": G_LONG, "name": "The same stocks bought at 9:20 instead (the open missed)", "cost": COST_DAY * 100, **stats(lres[1], n_fill)})
         if paths:
             pm = np.nanmean(np.array(paths), axis=0) * 100; extra["day_path"] = {"t": [f"{(555 + 5 * (i + 1)) // 60}:{(555 + 5 * (i + 1)) % 60:02d}" for i in range(DAYX + 1)], "pct": [round(float(x), 3) for x in pm[:DAYX + 1]], "days": used,
-                                                                                 "note": "Average move of the ten picks from the 9:15 price, before costs. A falling line is good for a short. If most of the fall is in the first minutes, a late sale misses it."}
+                                                                                 "note": "Average move of the picks from the 9:15 price, before costs. A falling line is good for a short. If most of the fall is in the first minutes, a late sale misses it."}
         allp = cf[:, stock, :].astype("float64") / O[:, stock, None] - 1; extra["all_path"] = [round(float(x) * 100, 3) for x in np.nanmean(np.nanmean(allp, axis=1), axis=0)[:DAYX + 1]]
 
     # 2 · opening range breakout on stocks in play
