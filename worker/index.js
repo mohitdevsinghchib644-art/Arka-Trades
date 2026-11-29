@@ -1,4 +1,4 @@
-// Arka Trades · API (stage 38: the intraday book sizes by its own number of names; stage 37: exact stops and targets for every book, trade alerts on the website and Telegram, sizing and the 60-session check). Runs on Cloudflare for every request to /api/*.
+// Arka Trades · API (stage 39: loss lines, the check before the open, the fills log and data-job warnings; stage 38: the intraday book sizes by its own number of names; stage 37: exact stops and targets for every book, trade alerts on the website and Telegram, sizing and the 60-session check). Runs on Cloudflare for every request to /api/*.
 // Secrets are read by NAME from the Cloudflare project settings and never sent to the browser:
 //   ADMIN_USER, ADMIN_PASS, MEMBER_USER, MEMBER_PASS, AUTH_SECRET   sign-in (same names and values as in Streamlit)
 //   SUPABASE_URL, SUPABASE_KEY                                      watchlist storage (same as in Streamlit)
@@ -779,7 +779,7 @@ export async function journalStep(env, ctx) {               // opens the day's n
       stop: l_.stop, target: l_.target, hold: 1, days: 1, last_day: today, hi: q.high, lo: q.low, last_price: q.ltp, status: "open" }); nLong++; }
   if (add.length) { const cols = [...new Set(add.flatMap((r) => Object.keys(r)))], uni = add.map((r) => Object.fromEntries(cols.map((k) => [k, r[k] ?? null])));      // one shape for every row of a bulk write
     await sbRows(env, "model_trades?on_conflict=signal_date,symbol,side,kind", uni, "resolution=ignore-duplicates,return=minimal"); }
-  let closed = 0, moved = 0; const up = [], hits = [], gone = new Set();
+  let closed = 0, moved = 0; const up = [], hits = [], gone = new Set(), cur = new Map();
   for (const r of open) { const q = Q[r.symbol]; if (!live(q)) continue;                    // a holiday or a halted share changes nothing
     const sg = r.side === "long" ? 1 : -1, first = r.trade_date === today, days = r.last_day === today ? r.days : r.days + 1, hi = Math.max(r.hi ?? q.high, q.high), lo = Math.min(r.lo ?? q.low, q.low);
     const isDay = r.kind === "day", stop = r.stop != null && (sg > 0 ? q.low <= r.stop : q.high >= r.stop), tgt = r.target != null && (sg > 0 ? q.high >= r.target : q.low <= r.target), c2 = isDay ? (DR.cost ?? 0.16) : cost2; let exit = null, why = null;      // the same order as the backtest: a gap through the level exits at the open, and the stop is assumed before the target
@@ -793,7 +793,7 @@ export async function journalStep(env, ctx) {               // opens the day's n
     if (exit) { const g = sg * (exit / r.entry - 1) * 100; Object.assign(patch, { status: "closed", exit_price: r2(exit), exit_date: today, exit_reason: why, gross_pct: r3(g), net_pct: r3(g - c2), net_live_pct: r.entry_live > 0 ? r3(sg * (exit / r.entry_live - 1) * 100 - c2) : null }); closed++; gone.add(r.id);
       if ((why === "stop" || why === "target") && !(isDay && sg > 0)) hits.push(hitAlert(r, why, exit, g - c2, today)); }      // intraday longs are paper only: no alert
     if (imbDue && isDay && first && r.imb15 == null && (q.totBuyQuan + q.totSellQuan) > 0) patch.imb15 = r3((q.totBuyQuan - q.totSellQuan) / (q.totBuyQuan + q.totSellQuan));
-    const row = { ...r, ...patch }; up.push(Object.fromEntries(UP.map((k) => [k, row[k] ?? null]))); moved++; }
+    const row = { ...r, ...patch }; cur.set(r.id, row); up.push(Object.fromEntries(UP.map((k) => [k, row[k] ?? null]))); moved++; }
   for (const r of imbRows) { if (open.some((o) => o.id === r.id)) continue; const q = Q[r.symbol]; if (!live(q) || !((q.totBuyQuan + q.totSellQuan) > 0)) continue;      // a day trade already closed before the check still gets its reading (otherwise the idea would only see survivors)
     up.push(Object.fromEntries(["kind", "signal_date", "trade_date", "symbol", "side", "entry", "status", "imb15"].map((k) => [k, k === "imb15" ? r3((q.totBuyQuan - q.totSellQuan) / (q.totBuyQuan + q.totSellQuan)) : r[k]]))); }
   if (up.length) { const main = up.filter((x) => "days" in x), extra = up.filter((x) => !("days" in x));
@@ -805,8 +805,13 @@ export async function journalStep(env, ctx) {               // opens the day's n
   if (add.length) { const shown = add.filter((r) => !(r.kind === "day" && r.side === "long")); A.push(levelsAlert(shown, L, today, shown.map((r) => r.symbol).join(",").slice(0, 150))); }
   if (mins < 600 && Object.values(Q).some(live)) A.push(reenterAlert(open.filter((r) => r.kind === "swing" && !gone.has(r.id)), today));      // once a day, on the first run with live prices
   for (const s of odd) A.push({ key: today + "|health|odd|" + s, day: today, kind: "health", level: "warn", title: `ARKA · ${s}: opening price looks wrong`, body: `${s} opened 20% or more away from yesterday's close (a split, a bonus or a bad price). The paper trade was not opened; check the stock before trading it.` });
-  if (A.filter(Boolean).length) { try { al = await pushAlerts(env, await getSettings(env), A); } catch { /* the journal itself is saved */ } }
-  return { ok: true, open: open.length - closed + add.length, opened: add.length, closed, moved, alerts: al };
+  const S = await getSettings(env); let risk = null;
+  if (S.day_loss > 0 || S.week_loss > 0) {                  // stage 39: the desk's loss lines, on the journal as it stands after this run
+    try { const LS = lossState(S, L, [...(await weekRows(env, today)), ...open.filter((r) => !gone.has(r.id)).map((r) => cur.get(r.id) || r), ...add], today); risk = { day: LS.day, week: LS.week };
+      if (LS.day_hit) A.push(riskAlert("day", LS, S, L, today)); if (LS.week_hit) A.push(riskAlert("week", LS, S, L, today)); } catch { /* the journal itself is saved */ }
+  }
+  if (A.filter(Boolean).length) { try { al = await pushAlerts(env, S, A); } catch { /* the journal itself is saved */ } }
+  return { ok: true, open: open.length - closed + add.length, opened: add.length, closed, moved, alerts: al, ...(risk ? { risk } : {}) };
 }
 export async function snapStep(env, ctx, chunk) {           // one slice of 50 F&O stocks: price, running volume, the buy and sell queues and the best bid and offer
   const L = await liveModel(env, ctx), U = (L && L.universe) || [], syms = U.slice(chunk * 50, chunk * 50 + 50); if (!syms.length) return { ok: true, n: 0 };
@@ -822,7 +827,7 @@ export async function cronTick(env, ctx, force) {           // every minute from
   if (!force && (!isSession(today) || m < 525 || m > 960)) return { ...out, idle: true };
   const run = async (name, f) => { try { out[name] = await f(); } catch (e) { out.ok = false; out.err = String((e && e.message) || e).slice(0, 200); out[name] = { err: out.err }; } };
   if (force === "all") { await run("journal", () => journalStep(env, ctx)); await run("snap", () => snapStep(env, ctx, 0)); return out; }
-  if (m >= 525 && m <= 540 && m % 5 === 0) await run("plan", () => planStep(env, ctx, today));          // 8:45 am; 8:50, 8:55 and 9:00 only if it did not go out
+  if (m >= 525 && m <= 540 && m % 5 === 0) await run("plan", () => planStep(env, ctx, today, m));          // 8:45 am; 8:50, 8:55 and 9:00 only if it did not go out
   if (m === 547 || m === 549) await run("pre", () => preopenStep(env, ctx, today));                   // about 9:07 am, in the pre-open
   if (m >= 556 && m <= 931) {
     if (k < 6) await run("snap", () => snapStep(env, ctx, k));                                         // a slice of the F&O list in the first six minutes of each quarter hour
@@ -848,14 +853,14 @@ export const toTick = (p, up) => { if (!(p > 0) || !isFinite(p)) return null; co
 export const lv = (e, atr, sg, sk, tk) => ({ stop: toTick(e - sg * sk * atr, sg < 0), target: tk ? toTick(e + sg * tk * atr, sg < 0) : null });      // sg +1 long, -1 short
 
 // settings (admin only): what each book is worth, the cash in the broker account (typed by hand: nothing here reads the account), margins and Telegram switches
-export const SET_DEF = { day_size: 0, long_size: 0, short_size: 0, funds: 0, mis_margin: 20, fut_margin: 20, slip: 0.1, max_loss: 0,
+export const SET_DEF = { day_size: 0, long_size: 0, short_size: 0, funds: 0, mis_margin: 20, fut_margin: 20, slip: 0.1, max_loss: 0, day_loss: 0, week_loss: 0,
   books: { day: true, long: true, short: true }, tg: { plan: true, levels: true, hits: true, reminders: true, summary: true, health: true } };
 const setMerge = (d) => ({ ...SET_DEF, ...(d || {}), books: { ...SET_DEF.books, ...((d && d.books) || {}) }, tg: { ...SET_DEF.tg, ...((d && d.tg) || {}) } });
 async function getSettings(env) { try { const r = await sb(env, "arka_settings?id=eq.1&select=data"); return setMerge(r && r[0] && r[0].data); } catch { return { ...setMerge(null), missing: true }; } }
 export function cleanSettings(b) {
   b = b || {}; const n = (v, lo, hi, d) => { const x = +v; return v !== "" && v != null && isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d; }, B = (v, d) => (typeof v === "boolean" ? v : d);
   const o = { day_size: n(b.day_size, 0, 1e9, 0), long_size: n(b.long_size, 0, 1e9, 0), short_size: n(b.short_size, 0, 1e10, 0), funds: n(b.funds, 0, 1e10, 0), mis_margin: n(b.mis_margin, 5, 100, 20),
-    fut_margin: n(b.fut_margin, 5, 100, 20), slip: n(b.slip, 0, 2, 0.1), max_loss: n(b.max_loss, 0, 1e8, 0), books: {}, tg: {} };
+    fut_margin: n(b.fut_margin, 5, 100, 20), slip: n(b.slip, 0, 2, 0.1), max_loss: n(b.max_loss, 0, 1e8, 0), day_loss: n(b.day_loss, 0, 1e8, 0), week_loss: n(b.week_loss, 0, 1e9, 0), books: {}, tg: {} };
   for (const k of Object.keys(SET_DEF.books)) o.books[k] = B(b.books && b.books[k], SET_DEF.books[k]);
   for (const k of Object.keys(SET_DEF.tg)) o.tg[k] = B(b.tg && b.tg[k], SET_DEF.tg[k]);
   return o;
@@ -968,10 +973,11 @@ export function hypTest(rows, key, sign) {
 
 // ── what the alerts say ──
 const halfOf = (L) => ((L.day && L.day.size) ?? 1) < 1;
-export function planAlert(L, S, today, gate) {
+export function planAlert(L, S, today, gate, LS) {
   const D = L.day || {}, DR = D.rules || {}, R = L.rules || {}, RL = R.long || {}, RS = R.short || R, half = halfOf(L), pub = [], priv = [], n = L.nifty || {};
   const add = (p, q) => { pub.push(p); priv.push(q == null ? p : q); }, money = { day: 0, long: 0, short: 0 }, skipped = [];
   add(`For ${dname(today)} · from the close of ${dname(L.asof)} · market orders in the pre-open, 9:00–9:05 am`);
+  if (LS && LS.week_hit) { add("", `WEEKLY LOSS LINE REACHED: this week ${sr(LS.week)} on the paper journal at your sizes, your line ${fr(S.week_loss)}. Your rule decides whether today's orders are placed. They are listed as usual.`); add("", ""); }
   if (n.call) add(`NIFTY call: ${n.call[0] + n.call.slice(1).toLowerCase()}${n.weak ? " (weak: NIFTY is above its 200-day average, where bullish calls had no edge)" : ""}${n.pct != null ? ` · score at its ${ord(Math.round(n.pct))} percentile` : ""}. No NIFTY trade.`);
   const dp = D.picks || [];
   if (dp.length && S.books.day !== false) {
@@ -1027,13 +1033,128 @@ export function hitAlert(r, why, exit, net, today) {
     body: `Paper exit at ${fp(exit)} (${pct(net)} after costs). If your ${why} order filled, cancel the ${other} order now. If it did not fill, close at market.` };
 }
 
+// ── Stage 39: loss lines, the check before the open, the fills log and data-job warnings. None of it changes a signal, a stop or a target. ──
+export const STAGE = 39;
+// The intraday rules this site was built for (stage 38). A model file with other rules means the Arka Model job has not run since the last upload.
+export const DAY_RULES = { n: 5, stop_atr: 0.75, target_atr: 2, label: "atr" };
+export const rulesGap = (L) => { const r = L && L.day && L.day.rules; if (!r) return null; const bad = Object.keys(DAY_RULES).filter((k) => (r[k] ?? null) !== DAY_RULES[k]); return bad.length ? bad : null; };
+const rulesTxt = (r) => `${r.n > 0 ? r.n : 10} names, stop ${r.stop_atr} ATR, ${r.target_atr ? `target ${r.target_atr} ATR` : "no target"}`;
+export const nextSession = (d) => { let t = Date.parse(d + "T00:00:00Z"); for (let i = 0; i < 12; i++) { t += 864e5; const s = new Date(t).toISOString().slice(0, 10); if (isSession(s)) return s; } return null; };
+export const weekStart = (d) => { const t = new Date(d + "T00:00:00Z"); return new Date(t.getTime() - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10); };      // the Monday of d's week
+const sr = (v) => (v < 0 ? "−" : v > 0 ? "+" : "") + "₹" + inr(Math.abs(v));      // signed rupees
+// Loss lines (the desk types them in rupees in Trade settings; 0 = off). They are measured on the paper journal at your book sizes: every trade closed in
+// the period at its result after costs, plus today's intraday trades still open at their last price. An open swing trade counts on the day it closes.
+// Your own quantity is used where you typed one ("I placed it"), otherwise the quantity the plan gives. Swing shorts are futures: they count only with a
+// typed quantity, because the journal does not know the lot. Intraday longs are paper only, and a book you switched off does not count.
+// A line only raises an alert. Nothing here places, changes or closes an order.
+const bookOf = (r) => (r.kind === "day" ? (r.side === "long" ? "dayl" : "day") : r.side === "long" ? "long" : "short");
+export function tradeValue(S, L, r, today) {                // the rupees at work in one journal trade
+  const b = bookOf(r); if (b === "dayl" || !S || (S.books && S.books[b] === false) || !(r.entry > 0)) return 0;
+  if (r.qty > 0) return r.qty * (r.fill_price > 0 ? r.fill_price : r.entry);
+  if (b === "short") return 0;
+  const R = (L && L.rules) || {}, DR = (L && L.day && L.day.rules) || {}, RL = R.long || {};
+  const z = b === "day" ? sizeOf(S, "day", r.entry, r.atr, { half: r.trade_date === today && !!L && halfOf(L), sk: DR.stop_atr, n: DR.n }) : sizeOf(S, "long", r.entry, r.atr, { sk: RL.stop_atr ?? R.stop_atr });
+  return z && z.qty > 0 ? z.value : 0;
+}
+export function lossState(S, L, rows, today) {
+  const mon = weekStart(today), DR = (L && L.day && L.day.rules) || {}, out = { mon, day: 0, week: 0, n_day: 0, n_week: 0, open: 0, books: {}, days: {} };
+  for (const r of rows || []) {
+    let pct = null, when = null, open = false;
+    if (r.status === "closed" && r.net_pct != null && isFinite(r.net_pct)) { pct = +r.net_pct; when = r.exit_date || r.trade_date; }
+    else if (r.status === "open" && r.kind === "day" && r.trade_date === today && r.last_price > 0 && r.entry > 0) { pct = (r.side === "long" ? 1 : -1) * (r.last_price / r.entry - 1) * 100 - (DR.cost ?? 0.16); when = today; open = true; }
+    if (pct == null || !when || when < mon || when > today) continue;
+    const v = tradeValue(S, L, r, today); if (!(v > 0)) continue;
+    const rs = (v * pct) / 100, b = bookOf(r), B = (out.books[b] = out.books[b] || { day: 0, week: 0, n_day: 0, n_week: 0, stops: 0, open: 0 });
+    out.week += rs; out.n_week++; B.week += rs; B.n_week++; out.days[when] = (out.days[when] || 0) + rs;
+    if (when === today) { out.day += rs; out.n_day++; B.day += rs; B.n_day++; if (r.exit_reason === "stop") B.stops++; if (open) { B.open++; out.open++; } }
+  }
+  out.day = Math.round(out.day); out.week = Math.round(out.week);
+  for (const b of Object.values(out.books)) { b.day = Math.round(b.day); b.week = Math.round(b.week); } for (const k of Object.keys(out.days)) out.days[k] = Math.round(out.days[k]);
+  out.day_hit = S.day_loss > 0 && out.day <= -S.day_loss; out.week_hit = S.week_loss > 0 && out.week <= -S.week_loss;
+  return out;
+}
+const weekRows = async (env, today) => { const p = "model_trades?status=eq.closed&exit_date=gte." + weekStart(today) + "&select=kind,side,symbol,trade_date,exit_date,status,entry,atr,net_pct,exit_reason";      // this week's closed trades
+  return (await sb(env, p + ",qty,fill_price").catch((e) => { if (noCol(e)) return sb(env, p); throw e; })) || []; };
+// How often the backtest's intraday book loses pct% of its value or more over k sessions: a normal estimate from its session mean and sd (2025–26).
+// Checked against the backtest itself on 29 Nov 2026 (1,940 days, 411 weeks): the estimate puts 1 day in 100 at 2.6% and 1 week in 100 at 5.1%; counted,
+// a day that bad came 1 in 150 (the stops cut the tail) and a week that bad 1 in 100. For days the estimate errs towards "more often" by 1.3 to 2.5 times.
+const phi = (z) => { const t = 1 / (1 + 0.2316419 * Math.abs(z)), p = 0.3989422804 * Math.exp((-z * z) / 2) * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429)))); return z > 0 ? 1 - p : p; };
+export function howOften(A, pct, k = 1) { const s = A && A.session; if (!s || !(s.sd > 0) || !(pct > 0)) return null; const p = phi((-pct - k * s.mean) / (s.sd * Math.sqrt(k))); return p > 0 ? 1 / p : Infinity; }
+const often = (n, unit) => (n == null ? "" : !isFinite(n) || n >= 1000 ? `less than 1 ${unit} in 1,000` : n < 4 ? `more than 1 ${unit} in 4` : `about 1 ${unit} in ${n >= 100 ? Math.round(n / 10) * 10 : Math.round(n)}`);
+const BOOK_NM = { day: "Intraday shorts", long: "Swing longs", short: "Swing shorts" };
+export function riskAlert(which, LS, S, L, today) {         // once a day (or once a week): the line was crossed. Rupees stay in the desk's text.
+  const day = which === "day", lim = day ? S.day_loss : S.week_loss, tot = day ? LS.day : LS.week, lines = [];
+  lines.push(`${day ? "Today" : `This week, from ${dname(LS.mon)},`} on the paper journal at your sizes: ${sr(tot)}. Your line: ${fr(lim)}.`);
+  for (const [k, nm] of Object.entries(BOOK_NM)) { const b = LS.books[k], n = b ? (day ? b.n_day : b.n_week) : 0; if (!n) continue;
+    lines.push(` ${nm}: ${sr(day ? b.day : b.week)} · ${n} trade${n === 1 ? "" : "s"}${day && b.stops ? ` · ${b.stops} stopped` : ""}${b.open ? ` · ${b.open} still open, at ${b.open === 1 ? "its" : "their"} last price` : ""}`); }
+  if (!day) { const ds = Object.keys(LS.days).sort(); if (ds.length > 1) lines.push(" " + ds.map((d) => `${dname(d).slice(0, 3)} ${sr(LS.days[d])}`).join(" · ")); }
+  const A = L && L.audit && L.audit.day, share = S.books.day !== false && S.day_size > 0 ? (lim / S.day_size) * 100 : null, n = share != null ? howOften(A, share, day ? 1 : 5) : null;
+  if (n != null) lines.push(`Your line is ${share.toFixed(1)}% of your intraday book. The backtest's session numbers (2025–26) put a loss that large at ${often(n, day ? "day" : "week")}: an estimate, and it errs towards more often.${n < (day ? 20 : 10) ? ` A line this tight trips in ordinary bad ${day ? "days" : "weeks"}.` : ""}`);
+  lines.push("", day ? "This site closes nothing. The stops already limit the day: on two years of five-minute prices, closing the rest early after a fall like this did not help. Take no new trade today, check that your open orders match the plan, and read the Journal tonight."
+    : "This site closes nothing. The 8:45 plan carries this warning until Monday. In the backtest the days after a bad week were ordinary, so standing aside did not help: the line is there to catch a live book that is not behaving like the backtest. Before the next orders, check your fills against the open, the data jobs and the 60-session check on the Journal tab.");
+  return { key: (day ? today : LS.mon) + "|risk|" + which, day: today, kind: "risk", level: "warn", title: `ARKA · ${day ? "Daily" : "Weekly"} loss line reached`, body: lines.join("\n"),
+    pub: `The desk's ${day ? "daily" : "weekly"} loss line was reached on the paper journal. This site closes nothing.` };
+}
+async function idataLast(env, ctx) {                        // the last day of five-minute candles on the intraday-data branch
+  const t = await repoFile(env, ctx, "m5/index.json", 1800, "intraday-data"); if (!t) return null;
+  try { const d = JSON.parse(t); return d && d.last ? String(d.last).slice(0, 10) : null; } catch { return null; }
+}
+async function angelCheck(env, ctx) {                       // does Angel One answer? The login and one price call, remembered for a minute. Only a refusal or an error
+                                                            // counts as "not answering": before the open an empty answer is normal, and the 9:25 check covers prices that never come
+  if (!angelOn(env)) return { set: false, ok: false, why: "The four ANGEL_ secrets are not set in Cloudflare." };
+  const cache = typeof caches !== "undefined" && caches.default, key = new Request("https://cache.arka/angel-check");
+  if (cache) { const hit = await cache.match(key); if (hit) return hit.json(); }
+  let v;
+  try { const Q = await angelQuotes(env, ctx, ["^NSEI", "RELIANCE"]), n = Q["^NSEI"]; v = { set: true, ok: true, ltp: n && n.ltp > 0 ? n.ltp : null, rows: Object.keys(Q).length }; }
+  catch (e) { v = { set: true, ok: false, why: String((e && e.message) || e).slice(0, 140) }; }
+  if (cache) { const put = cache.put(key, new Response(JSON.stringify(v), { headers: { "cache-control": "max-age=60" } })); ctx && ctx.waitUntil ? ctx.waitUntil(put) : await put; }
+  return v;
+}
+// What the Plan tab's check before the open reads. Facts only: the model file's date and rules, storage, Telegram, live prices, the timer's last run,
+// today's alerts and the five-minute data. The desk login also gets its book sizes and where the loss lines stand. Never a secret, never a broker account.
+async function statusApi(env, ctx, me) {
+  const admin = me.role === "admin", now = istNow(), today = now.toISOString().slice(0, 10), m = now.getUTCHours() * 60 + now.getUTCMinutes(), sess = isSession(today);
+  const target = sess && m < 930 ? today : nextSession(today), need = prevSession(target), yday = new Date(Date.parse(today + "T00:00:00Z") - 864e5).toISOString().slice(0, 10);      // the session the plan is for, and the close it must come from
+  const soft = (p, d) => Promise.resolve(p).then((v) => v, () => d), store = !!(env.SUPABASE_URL && env.SUPABASE_KEY);
+  const [L, S, al, snap, idata, angel] = await Promise.all([soft(liveModel(env, ctx), null), admin ? getSettings(env) : null,
+    !store ? { ready: false, why: "Supabase is not connected.", rows: [] } : sb(env, "arka_alerts?day=eq." + today + "&select=key,kind,level,ts,title&order=id.desc&limit=40").then((r) => ({ ready: true, rows: r || [] }), (e) => ({ ready: false, why: missingTable(e) ? "Run supabase_arka_alerts.sql once in the Supabase SQL editor." : String((e && e.message) || e).slice(0, 120), rows: [] })),
+    !store ? { ready: false, last: null } : sb(env, "intraday_snaps?select=ts&order=ts.desc&limit=1").then((r) => ({ ready: true, last: r && r[0] ? r[0].ts : null }), () => ({ ready: false, last: null })),
+    soft(idataLast(env, ctx), null), soft(angelCheck(env, ctx), { set: angelOn(env), ok: false, why: "The check itself failed." })]);
+  const DR = L && L.day && L.day.rules, ineed = today === need && m < 1020 ? prevSession(need) : need;      // a session's candles arrive by about 4:30 pm
+  const plan = al.rows.find((a) => a.kind === "plan");
+  const out = { stage: STAGE, at: now.toISOString().slice(0, 16).replace("T", " "), today, session: sess, target, need,
+    model: L ? { asof: L.asof, fresh: L.asof >= need, pending: L.asof < need && ((today === need && m >= 930) || (yday === need && m < 60)), rules: DR ? { n: DR.n ?? null, stop_atr: DR.stop_atr ?? null, target_atr: DR.target_atr ?? null, label: DR.label ?? null } : null,
+      rules_ok: !rulesGap(L), expect: DAY_RULES, half: halfOf(L), picks: ((L.day && L.day.picks) || []).length, swing: (L.picks || []).length, call: (L.nifty && L.nifty.call) || null } : null,
+    storage: { journal: snap.ready, alerts: al.ready, why: al.why || "" }, telegram: tgOn(env), angel, timer: { last: snap.last },
+    plan: { sent: !!plan, at: plan ? plan.ts : null, warnings: al.rows.filter((a) => a.kind === "health" || a.kind === "risk").map((a) => ({ kind: a.kind, title: String(a.title || "").replace(/^ARKA · /, ""), ts: a.ts })) },
+    idata: { last: idata, need: ineed, fresh: !!idata && idata >= ineed } };
+  if (admin && S) {
+    out.settings = { saved: !S.missing, sizes: S.day_size > 0 || S.long_size > 0 || S.short_size > 0, day_size: S.day_size, long_size: S.long_size, short_size: S.short_size, funds: S.funds, day_loss: S.day_loss, week_loss: S.week_loss, books: S.books };
+    if (store && (S.day_size > 0 || S.long_size > 0 || S.short_size > 0)) {
+      try { const sel = "model_trades?status=eq.open&kind=eq.day&trade_date=eq." + today + "&select=kind,side,symbol,trade_date,status,entry,atr,last_price";
+        const [wk, op] = await Promise.all([weekRows(env, today), sb(env, sel + ",qty,fill_price").catch((e) => { if (noCol(e)) return sb(env, sel); throw e; })]);
+        out.loss = lossState(S, L, [...wk, ...(op || [])], today); } catch { out.loss = null; }
+    }
+  }
+  return json(out);
+}
+
 // ── the cron steps ──
-export async function planStep(env, ctx, today) {            // about 8:45 am: tonight's orders with quantities, once a day
-  const [L, S] = await Promise.all([liveModel(env, ctx), getSettings(env)]), prev = prevSession(today);
+export async function planStep(env, ctx, today, m) {         // about 8:45 am: tonight's orders with quantities, once a day; and what is wrong before the open (stage 39)
+  const [L, S] = await Promise.all([liveModel(env, ctx), getSettings(env)]), prev = prevSession(today), H = [];
+  try { const last = await idataLast(env, ctx);             // the five-minute candles feed the Lab only: a note, not a warning
+    if (last && last < prev) H.push({ key: today + "|health|idata", day: today, kind: "health", level: "info", title: "ARKA · Intraday data is behind",
+      body: `The five-minute candles end on ${dname(last)}; ${dname(prev)} is missing. The Intraday data job (GitHub Actions, 4:10 pm) did not finish. Today's orders are not affected. Run the job once to fill the gap.` }); } catch { /* only a note */ }
+  if (m >= 530) { try { const a = await angelCheck(env, ctx);      // 8:50 or later: live prices must answer before the 9:16 open of the paper trades
+    if (!a.ok) H.push({ key: today + "|health|angel", day: today, kind: "health", level: "warn", title: "ARKA · Live prices are not answering",
+      body: `${String(a.why || "Angel One did not answer").replace(/[.\s]*$/, ".")}\nThe paper journal cannot open today's trades at 9:16 unless this works by then. Your own orders are not affected. The Angel One check is on the Account page.` }); } catch { /* the 9:25 check still runs */ } }
   if (!L || L.asof !== prev) return { new: await pushAlerts(env, S, [{ key: today + "|health|model", day: today, kind: "health", level: "warn", title: "ARKA · No new orders today",
-    body: L ? `The model's newest close is ${dname(L.asof)}, not ${dname(prev)}: nothing new opens today. Open trades keep their stops and targets. Check the Arka Model job in GitHub Actions.` : "The model file could not be read from the repository." }]) };
+    body: L ? `The model's newest close is ${dname(L.asof)}, not ${dname(prev)}: nothing new opens today. Open trades keep their stops and targets. Check the Arka Model job in GitHub Actions: open the last run, read the error, and press Re-run all jobs.` : "The model file could not be read from the repository." }, ...H]) };
+  if (rulesGap(L)) H.push({ key: today + "|health|rules", day: today, kind: "health", level: "warn", title: "ARKA · The model file is older than the site",
+    body: `Today's intraday plan comes from a model file with ${rulesTxt(L.day.rules)}. This site was built for ${rulesTxt(DAY_RULES)}: the Arka Model job has not run since the last upload. Run it once (GitHub, Actions, Arka Model, Run workflow; about 40 minutes). Until then the plan and the paper journal follow the older rules.` });
   let gate = null; try { gate = auditAll(await closedRows(env), L.audit); } catch { /* the plan goes out without it */ }
-  return { new: await pushAlerts(env, S, [planAlert(L, S, today, gate)]) };
+  let LS = null; if (S.week_loss > 0) { try { LS = lossState(S, L, await weekRows(env, today), today); } catch { /* the plan goes out without it */ } }
+  return { new: await pushAlerts(env, S, [planAlert(L, S, today, gate, LS), ...H]) };
 }
 export async function preopenStep(env, ctx, today) {         // about 9:07 am: the pre-open book of today's picks, for the two written-down ideas
   const L = await liveModel(env, ctx); if (!L || L.asof !== prevSession(today)) return { n: 0 };
@@ -1065,10 +1186,17 @@ export async function summaryStep(env, ctx, today) {        // about 3:45 pm: wh
   const [S, L] = await Promise.all([getSettings(env), liveModel(env, ctx)]), rows = await closedRows(env), t = rows.filter((r) => r.trade_date === today || r.exit_date === today);
   const dayT = rows.filter((r) => r.kind === "day" && r.side === "short" && r.trade_date === today); if (!dayT.length && !t.length) return { new: 0 };
   const gate = auditAll(rows, L && L.audit), avg = (a) => (a.length ? a.reduce((s, r) => s + r.net_pct, 0) / a.length : null), lines = [];
-  if (dayT.length) lines.push(`Intraday shorts: ${dayT.length} trades · ${dayT.filter((r) => r.exit_reason === "stop").length} stops · ${dayT.filter((r) => r.exit_reason === "target").length} targets · average ${pct(avg(dayT))} after costs (paper, from the open)`);
+  const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  if (dayT.length) lines.push(`Intraday shorts: ${pl(dayT.length, "trade")} · ${pl(dayT.filter((r) => r.exit_reason === "stop").length, "stop")} · ${pl(dayT.filter((r) => r.exit_reason === "target").length, "target")} · average ${pct(avg(dayT))} after costs (paper, from the open)`);
   const sw = rows.filter((r) => r.kind === "swing" && r.trade_date !== today && (r.exit_date === today)); if (sw.length) lines.push(`Swing trades closed today: ${sw.map((r) => `${r.symbol} ${pct(r.net_pct)}`).join(", ")}`);
   for (const [k, nm] of [["day", "Intraday shorts"], ["long", "Swing longs"], ["short", "Swing shorts"]]) if (gate[k] && gate[k].n) lines.push(`${nm}: ${gateTxt(gate[k])}`);
-  return { new: await pushAlerts(env, S, [{ key: today + "|summary", day: today, kind: "summary", level: "info", title: `ARKA · Day summary · ${dname(today)}`, body: lines.join("\n") }]) };
+  const priv = [...lines];                                  // stage 39: rupees and your own fills stay in the desk's text
+  try { const LS = lossState(S, L, await weekRows(env, today), today);
+    if (LS.n_week) priv.push(`At your sizes: today ${sr(LS.day)} · this week ${sr(LS.week)}${S.day_loss > 0 || S.week_loss > 0 ? ` · your lines: ${S.day_loss > 0 ? fr(S.day_loss) + " a day" : "no daily line"}, ${S.week_loss > 0 ? fr(S.week_loss) + " a week" : "no weekly line"}` : " · no loss line set (Plan tab, Trade settings)"}`); } catch { /* the summary goes out without it */ }
+  const fl_ = t.filter((r) => r.trade_date === today && r.fill_price > 0 && r.entry > 0 && !(r.kind === "day" && r.side === "long"));
+  if (fl_.length) { const sl = fl_.reduce((a, r) => a + (r.side === "short" ? 1 - r.fill_price / r.entry : r.fill_price / r.entry - 1) * 100, 0) / fl_.length;
+    priv.push(`Your fills today: ${fl_.length} typed · on average ${Math.abs(sl).toFixed(2)}% ${sl > 0 ? "worse" : "better"} than the open${sl > 0.1 ? " (over the 0.10% the check allows)" : ""}`); }
+  return { new: await pushAlerts(env, S, [{ key: today + "|summary", day: today, kind: "summary", level: "info", title: `ARKA · Day summary · ${dname(today)}`, body: priv.join("\n"), pub: lines.join("\n") }]) };
 }
 
 async function journalApi(env, ctx, url, me, request) {
@@ -1077,11 +1205,14 @@ async function journalApi(env, ctx, url, me, request) {
   if (op === "fill") {                                      // "I placed it": your own fill on a paper trade (price and quantity), for the slippage check. Typed by you; nothing reads the broker.
     if (me.role !== "admin" || !request || request.method !== "POST") return fail(403, "Only the desk can record fills.");
     let b = {}; try { b = await request.json(); } catch { /* empty body */ }
-    const id = Math.floor(+b.id), price = +b.price, qty = b.qty == null || b.qty === "" ? null : Math.floor(+b.qty), which = b.which === "exit" ? "exit" : "entry";
-    if (!(id > 0) || !(price > 0) || !isFinite(price)) return fail(400, "Which trade, and at what price?");
+    const num = (v) => (v == null || v === "" ? null : +v), id = Math.floor(+b.id), exitOnly = b.which === "exit", clear = b.clear === true;      // stage 39: the exit price too, and clear:true removes a wrong fill
+    const price = exitOnly ? null : num(b.price), exit = exitOnly ? num(b.price) : num(b.exit), qty = num(b.qty) == null ? null : Math.floor(num(b.qty)), bad = (v) => !(v > 0) || !isFinite(v);
+    if (!(id > 0) || (!clear && price == null && exit == null) || (price != null && bad(price)) || (exit != null && bad(exit))) return fail(400, "Which trade, and at what price?");
+    if (qty != null && !(qty >= 0 && qty < 1e7)) return fail(400, "Check the quantity.");
     const r = ((await sb(env, "model_trades?id=eq." + id + "&select=id,entry,symbol")) || [])[0]; if (!r) return fail(404, "That trade is not in the journal.");
-    if (Math.abs(price / r.entry - 1) > 0.2) return fail(400, `That price is more than 20% from the ${r.symbol} open (${r.entry}): check it.`);
-    const patch = which === "exit" ? { exit_fill: price } : { fill_price: price, fill_at: new Date().toISOString(), ...(qty > 0 ? { qty } : {}) };
+    if (!clear && price != null && Math.abs(price / r.entry - 1) > 0.2) return fail(400, `That price is more than 20% from the ${r.symbol} open (${r.entry}): check it.`);
+    if (!clear && exit != null && Math.abs(exit / r.entry - 1) > 0.5) return fail(400, `That exit is more than 50% from the ${r.symbol} open (${r.entry}): check it.`);
+    const patch = clear ? { fill_price: null, fill_at: null, qty: null, exit_fill: null } : { ...(price != null ? { fill_price: price, fill_at: new Date().toISOString() } : {}), ...(qty > 0 ? { qty } : {}), ...(exit != null ? { exit_fill: exit } : {}) };
     try { await sb(env, "model_trades?id=eq." + id, { method: "PATCH", body: JSON.stringify(patch) }); }
     catch (e) { if (noCol(e)) return fail(409, "Run supabase_arka_alerts.sql once in the Supabase SQL editor: it adds the columns for your fills."); throw e; }
     return json({ ok: true, id, ...patch });
@@ -1683,6 +1814,7 @@ export default {
       if (p === "/api/journal") return journalApi(env, ctx, url, me, request);
       if (p === "/api/alerts") return alertsApi(env, request, url, me);
       if (p === "/api/settings") return settingsApi(env, request, me);
+      if (p === "/api/status") return statusApi(env, ctx, me);
       if (p === "/api/deals") return deals(env, ctx);
       if (p === "/api/brief") return brief(env, ctx, url, request, me);
       if (p === "/api/market") return market(env, ctx, url);
