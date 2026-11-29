@@ -174,7 +174,7 @@ function header(M, B, Ss) {
   const [c, lab, sub] = sessionChip(Ss, now), asof = !n ? "Waiting for prices" : Ss.cls === "live" ? `Updated ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}` : `Closing prices · ${nice(n.d).replace(/ \d{4}$/, "")}`;
   const rg = S.hm.meta && S.hm.meta.regime && S.hm.meta.regime.now && S.hm.meta.regime.now["Nifty 500"];
   const rgc = rg ? { "Confirmed uptrend": GREEN, "Under pressure": YELLOW, "Rally attempt": "#4FA3FF", Correction: RED }[rg.state] || T2 : null;
-  const chips = `<span class="hm-chip ${c}"><i></i><b>${lab}</b> · ${esc(sub)}</span>${rg ? `<a class="hm-chip k" href="#/regime" style="--c:${rgc}"><i></i>Regime: ${esc(rg.state)} · ${num(rg.score, 0)}</a>` : ""}<span class="hm-chip">${asof}</span>`;
+  const chips = `<span class="hm-chip ${c}"><i></i><b>${lab}</b> · ${esc(sub)}</span>${rg ? `<a class="hm-chip k" href="#/regime" style="--c:${rgc}"><i></i>Risk dial: ${esc({ "Confirmed uptrend": "full size", "Under pressure": "half size", "Rally attempt": "quarter size", Correction: "no new breakouts" }[rg.state] || rg.state)}</a>` : ""}<span class="hm-chip">${asof}</span>`;
   const day = Ss.cls === "live" && Ss.progress != null ? `<div class="hm-day" title="Trading day, 09:15 to 15:30"><i style="width:${(Math.max(0, Math.min(1, Ss.progress)) * 100).toFixed(1)}%"></i></div>` : "";
   return `<div class="hm-hd"><div><div class="o">${now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</div><h1>Market overview</h1></div><div class="hm-chips">${chips}</div></div>
     <div class="hm-brief">${bits.join(" ") || "Market data is loading."}</div>${day}`;

@@ -1231,3 +1231,4 @@ button.md-sc{cursor:pointer} button.md-sc:hover{background:var(--s2)}
 .ed-figs b,.md-k b,.md-card>b,.mk-lab>b,.mk-st b,.rg-two b{font-family:var(--font);font-variation-settings:"opsz" 22;letter-spacing:-.02em}
 @media (max-width:899px){ .md h2,.rg h2{flex-direction:column;align-items:flex-start;gap:2px} .md h2 span,.rg h2 span{text-align:left} }
 .ed-sz th{white-space:normal;vertical-align:bottom} .ed-sz td:first-child{white-space:nowrap}
+.rg-three{grid-template-columns:repeat(3,minmax(0,1fr))} .rg-ev td small{display:block;font-size:11.5px;color:var(--tx3);margin-top:2px} @media (max-width:899px){.rg-three{grid-template-columns:1fr}}
