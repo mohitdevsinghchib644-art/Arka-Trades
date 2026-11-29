@@ -1034,7 +1034,7 @@ export function hitAlert(r, why, exit, net, today) {
 }
 
 // ── Stage 39: loss lines, the check before the open, the fills log and data-job warnings. None of it changes a signal, a stop or a target. ──
-export const STAGE = 39;
+export const STAGE = 40;
 // The intraday rules this site was built for (stage 38). A model file with other rules means the Arka Model job has not run since the last upload.
 export const DAY_RULES = { n: 5, stop_atr: 0.75, target_atr: 2, label: "atr" };
 export const rulesGap = (L) => { const r = L && L.day && L.day.rules; if (!r) return null; const bad = Object.keys(DAY_RULES).filter((k) => (r[k] ?? null) !== DAY_RULES[k]); return bad.length ? bad : null; };
