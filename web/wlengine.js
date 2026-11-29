@@ -2,7 +2,7 @@
 // Pure functions, no network and no page: tested against the Python file with the same candles.
 import { fx, rsiWilder } from "./rsengine.js";
 
-export const TX2 = "#A3A3A3", AMBER = "#FF9F0A", GREEN = "#30D158", RED = "#FF453A", CYAN = "#5AC8FA", PURPLE = "#BF5AF2", YELLOW = "#FFD60A", BLUE = "#4FA3FF";
+export const TX2 = "#A4ADBD", AMBER = "#F5A524", GREEN = "#36C68B", RED = "#F0626B", CYAN = "#6CB8F5", PURPLE = "#A98FF3", YELLOW = "#EFC94C", BLUE = "#4FA3FF";
 export const DEFAULT_LIST = "Main", DESK = "Arka desk";
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const dayMon = (d) => `${d.slice(8, 10)} ${MON[+d.slice(5, 7) - 1]}`;                        // "%d %b"
@@ -163,7 +163,7 @@ export function trendWord(r) {                               // ["Strong uptrend
 export function rsiWord(v) {
   if (!ok(v)) return null;
   const t = fx(v, 0);
-  return v >= 70 ? [`${t} · overbought`, AMBER] : v <= 30 ? [`${t} · oversold`, PURPLE] : v >= 55 ? [`${t} · strong`, GREEN] : v <= 45 ? [`${t} · weak`, "#FF8A80"] : [`${t} · neutral`, TX2];
+  return v >= 70 ? [`${t} · overbought`, AMBER] : v <= 30 ? [`${t} · oversold`, PURPLE] : v >= 55 ? [`${t} · strong`, GREEN] : v <= 45 ? [`${t} · weak`, "#F58C92"] : [`${t} · neutral`, TX2];
 }
 const NICE = { "Open=High": "Opened at high", "Open=Low": "Opened at low", "PDH break": "Above yesterday's high", "PDL break": "Below yesterday's low", NR7: "Quiet day", Inside: "Inside day", "52W high": "52-week high",
   "52W low": "52-week low", "↑200 DMA": "Crossed above 200-day", "↓200 DMA": "Crossed below 200-day" };

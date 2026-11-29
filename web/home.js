@@ -7,7 +7,7 @@ import { S, api, paint, esc, num, nice, todayStr, need, ordersOf } from "./app.j
 import { lineChart, resetCharts } from "./charts.js";
 import * as PFV from "./portfolio.js";
 
-const GREEN = "#30D158", RED = "#FF453A", AMBER = "#FF9F0A", CYAN = "#5AC8FA", YELLOW = "#FFD60A", LIME = "#84CC16", T2 = "#A3A3A3";
+const GREEN = "#36C68B", RED = "#F0626B", AMBER = "#F5A524", CYAN = "#6CB8F5", YELLOW = "#EFC94C", LIME = "#84CC16", T2 = "#A4ADBD";
 // ── NSE calendar (update once a year from NSE's holiday circular; 2027 is published in late December) ──
 const HOLIDAYS = { "2026-01-15": "Municipal elections (Maharashtra)", "2026-01-26": "Republic Day", "2026-03-03": "Holi", "2026-03-26": "Shri Ram Navami", "2026-03-31": "Shri Mahavir Jayanti",
   "2026-04-03": "Good Friday", "2026-04-14": "Dr. Baba Saheb Ambedkar Jayanti", "2026-05-01": "Maharashtra Day", "2026-05-28": "Bakri Id", "2026-06-26": "Muharram", "2026-09-14": "Ganesh Chaturthi",
@@ -77,7 +77,7 @@ const px = (v, kind = "idx") => (!ok(v) ? "—" : kind === "fx4" ? num(v, 4) : k
 const bp = (p) => (!ok(p) ? "—" : (p > 0 ? "+" : p < 0 ? "−" : "") + num(Math.abs(p * 100), 1) + " bp");
 const ptsOf = (m, pc) => (ok(pc) ? m.price - m.price / (1 + pc / 100) : null);       // the price change behind a % change (for yields, in points)
 const inr = (x, signed) => { if (!ok(x)) return "—"; const a = Math.abs(x), s = x <= -0.5 ? "−" : signed && x >= 0.5 ? "+" : ""; return s + "₹" + (a >= 1e7 ? num(a / 1e7, 2) + " Cr" : a >= 1e5 ? num(a / 1e5, 2) + " L" : num(a, 0)); };
-const heat = (v, lim = 3) => { if (!ok(v)) return "#1a1a1a"; const k = Math.min(1, Math.abs(v) / lim); if (Math.abs(v) < 0.05) return "#262626"; return v > 0 ? `rgba(48,209,88,${(0.16 + 0.62 * k).toFixed(2)})` : `rgba(255,69,58,${(0.16 + 0.62 * k).toFixed(2)})`; };
+const heat = (v, lim = 3) => { if (!ok(v)) return "#1a1a1a"; const k = Math.min(1, Math.abs(v) / lim); if (Math.abs(v) < 0.05) return "#262E3C"; return v > 0 ? `rgba(54,198,139,${(0.16 + 0.62 * k).toFixed(2)})` : `rgba(240,98,107,${(0.16 + 0.62 * k).toFixed(2)})`; };
 function spark(vals, w = 92, h = 24, color) {
   vals = (vals || []).filter(ok); if (vals.length < 3) return "";
   color = color || (vals[vals.length - 1] >= vals[0] ? GREEN : RED);
@@ -217,7 +217,7 @@ function hero(M, Ss) {
   let chart = "";
   if (c && c.length > 30) {                                  // 6 months of daily closes with the 20- and 50-day averages
     const n = c.length, from = Math.max(0, n - 126), ma = (k) => c.map((_, i) => (i + 1 >= k ? c.slice(i + 1 - k, i + 1).reduce((a, b) => a + b, 0) / k : null)).slice(from);
-    chart = lineChart(m.series.d.slice(from), [{ n: "NIFTY 50", c: col, v: c.slice(from), w: 2, fill: true }, { n: "20-day", c: AMBER, v: ma(20), w: 1.1 }, { n: "50-day", c: "#BF5AF2", v: ma(50), w: 1.1 }], { h: 170, fmt: (v) => num(v, 0) });
+    chart = lineChart(m.series.d.slice(from), [{ n: "NIFTY 50", c: col, v: c.slice(from), w: 2, fill: true }, { n: "20-day", c: AMBER, v: ma(20), w: 1.1 }, { n: "50-day", c: "#A98FF3", v: ma(50), w: 1.1 }], { h: 170, fmt: (v) => num(v, 0) });
   }
   const per = [["1W", m.w1], ["1M", m.m1], ["YTD", m.ytd]].map(([k, v]) => `<span>${k}<b class="${cl(v)}">${pct(v, 1)}</b></span>`).join("");
   return card("NIFTY 50", `NSE · ${nice(m.d).replace(/ \d{4}$/, "")} · 6 months, daily`, `<div class="hm-htop"><button data-sym="^NSEI"><div class="hm-hv">${num(price, 2)}</div><div class="hm-hc ${cl(m.chg)}">${arrow(m.chg)} ${pts(m.pts)} (${pct(m.chg)}) today</div></button><div class="hm-per">${per}</div></div>
@@ -249,7 +249,7 @@ function health(M, B) {
   }
   const g = [], kvs = [];
   g.push(B.n ? `<div class="hm-gz"><small>Breadth</small><b><span class="up">${B.adv}</span> <span class="mu">/</span> <span class="dn">${B.dec}</span></b><em>Average ${pct(B.avg, 1)}</em>
-    <div class="ad"><i style="width:${((B.adv / B.n) * 100).toFixed(1)}%;background:${GREEN}"></i><i style="width:${((B.flat / B.n) * 100).toFixed(1)}%;background:#3a3a3e"></i><i style="width:${((B.dec / B.n) * 100).toFixed(1)}%;background:${RED}"></i></div></div>`
+    <div class="ad"><i style="width:${((B.adv / B.n) * 100).toFixed(1)}%;background:${GREEN}"></i><i style="width:${((B.flat / B.n) * 100).toFixed(1)}%;background:#3A4456"></i><i style="width:${((B.dec / B.n) * 100).toFixed(1)}%;background:${RED}"></i></div></div>`
     : '<div class="hm-gz"><small>Breadth</small><b class="mu">—</b><em>Waiting for quotes</em></div>');
   if (v) {
     const vs = v.series ? v.series.c : null, pctl = vs && vs.length >= 60 ? (vs.filter((x) => x < v.price).length / vs.length) * 100 : null, word = vixWord(v.price);
@@ -283,7 +283,7 @@ function desk() {                                            // the Arka Model i
   const NC = d.nifty, ncw = NC ? { BULLISH: "Bullish", BEARISH: "Bearish", CHOP: "Chop · stand aside" }[NC.call] || NC.call : "", ncc = NC ? (NC.call === "BULLISH" ? GREEN : NC.call === "BEARISH" ? RED : AMBER) : "", ncu = NC && NC.record ? NC.record.unseen || NC.record.design : null;
   const b1 = od.length || nd ? `<div class="hm-vd"><b>${od.length + nd}</b><span>for the next open · paper until a book is approved</span></div><div class="hm-kvs">${kv(`Swing · held for days`, od.length ? `${od.length} ${od.length === 1 ? "trade" : "trades"}` : "none")}${od.slice(0, 4).map((o) => kv(`${esc(o.sym)} · ${o.act === "Buy" ? "swing long" : "swing short"}`, ok(o.stop) ? `stop ${pxs(o.stop)}` : "")).join("")}${nd ? kv("Intraday shorts · sold at the open, out by 3:05 pm", `${nd}${d.day.size < 1 ? " · half size" : ""}`) : ""}${nl ? kv("Intraday longs · paper only", `${nl} buy limits`) : ""}</div>`
     : `<div class="hm-vd"><b class="mu">No trade</b><span>for the next open</span></div><div class="hm-kvs">${kv("Swing longs", `${L.positions.length} of ${d.rules.slots} slots`)}${kv("Swing shorts", `${Sh.positions.length} of ${d.rules.slots} slots`)}</div>`;
-  const b2 = `<div class="hm-vd"><b style="color:${bull ? GREEN : bear ? RED : AMBER}">${esc(m.regime)}</b><span>market regime</span></div><div class="hm-kvs">${NC ? kv("NIFTY 50, next session", `<span style="color:${ncc}">${esc(ncw)}</span>`) + (ncu ? kv("Bullish · bearish calls right, 2025–26", `${num(ncu.bull.right, 0)}% · ${num(ncu.bear.right, 0)}%`) : "") : kv("NIFTY 50, next session", `<span style="color:${m.nifty_up ? GREEN : RED}">${m.nifty_up ? "tilt up" : "tilt down"}</span>`) + kv("That call has been right", num(m.nifty_rec.right, 1) + "% of days")}${kv("Long gauge · short gauge", `${L.gauge} · ${Sh.gauge}`)}</div>`;
+  const b2 = `<div class="hm-vd"><b style="color:${bull ? GREEN : bear ? RED : AMBER}">${esc(m.regime)}</b><span>market state</span></div><div class="hm-kvs">${NC ? kv("NIFTY 50, next session", `<span style="color:${ncc}">${esc(ncw)}</span>`) + (ncu ? kv("Bullish · bearish calls right, 2025–26", `${num(ncu.bull.right, 0)}% · ${num(ncu.bear.right, 0)}%`) : "") : kv("NIFTY 50, next session", `<span style="color:${m.nifty_up ? GREEN : RED}">${m.nifty_up ? "tilt up" : "tilt down"}</span>`) + kv("That call has been right", num(m.nifty_rec.right, 1) + "% of days")}${kv("Long gauge · short gauge", `${L.gauge} · ${Sh.gauge}`)}</div>`;
   const ul = L.record.unseen || L.record.all, us = Sh.record.unseen || Sh.record.all;
   const b3 = `<div class="hm-vd"><b style="color:${ul.book.total > 0 ? GREEN : RED}">${f(ul.book.total)}</b><span>swing longs on unseen data, after costs</span></div><div class="hm-kvs">${kv("Swing shorts, same period", `<span style="color:${us.book.total > 0 ? GREEN : RED}">${f(us.book.total)}</span>`)}${kv("Period", `${nice(ul.from)} to ${nice(ul.to)}`)}${kv("Status", `long ${L.status === "live" ? "approved" : "in test"} · short ${Sh.status === "live" ? "approved" : "in test"}`)}</div>`;
   return sec("hm-desk", "Arka Model", "machine-learning desk for F&O stocks · full record in Signals") +
@@ -376,7 +376,7 @@ function worldClock() {
   return card("World markets", "Local time", WORLD.map(([name, tz, o, c]) => {
     let lt; try { lt = new Date(new Date().toLocaleString("en-US", { timeZone: tz })); } catch { return ""; }
     const t = lt.getHours() * 60 + lt.getMinutes(), open = tz === "Asia/Kolkata" ? session().cls === "live" : lt.getDay() >= 1 && lt.getDay() <= 5 && t >= o && t < c;
-    return `<div class="hm-clk"><span>${esc(name)}</span><b>${lt.toLocaleDateString("en-IN", { weekday: "short" })} ${String(lt.getHours()).padStart(2, "0")}:${String(lt.getMinutes()).padStart(2, "0")}</b><span class="hm-pill" style="--c:${open ? GREEN : "#6B6B6B"}">${open ? "Open" : "Closed"}</span></div>`; }).join(""), "", true);
+    return `<div class="hm-clk"><span>${esc(name)}</span><b>${lt.toLocaleDateString("en-IN", { weekday: "short" })} ${String(lt.getHours()).padStart(2, "0")}:${String(lt.getMinutes()).padStart(2, "0")}</b><span class="hm-pill" style="--c:${open ? GREEN : "#717B8E"}">${open ? "Open" : "Closed"}</span></div>`; }).join(""), "", true);
 }
 
 // ── the page ──

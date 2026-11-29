@@ -3,7 +3,7 @@
 import { S, api, paint, esc, num } from "./app.js";
 import * as N from "./newsengine.js";
 
-const GREEN = "#30D158", RED = "#FF453A", AMBER = "#FF9F0A", CYAN = "#5AC8FA", PURPLE = "#BF5AF2", YELLOW = "#FFD60A", TX3 = "#6B6B6B";
+const GREEN = "#36C68B", RED = "#F0626B", AMBER = "#F5A524", CYAN = "#6CB8F5", PURPLE = "#A98FF3", YELLOW = "#EFC94C", TX3 = "#717B8E";
 const WIRE = [["Economic Times", 0], ["Economic Times", 1], ["Business Standard", 2], ["Business Standard", 3], ["Mint", 4], ["Mint", 5], ["Moneycontrol", 6], ["Moneycontrol", 7], ["BusinessLine", 8], ["NDTV Profit", 9]];
 const NSE = ["Announcements", "Financial results", "Board meetings", "Corporate actions", "Insider trading"];
 const EVENT_LABEL = { REGULATORY: "Regulatory", FILING: "Filing", ORDER: "Order win", STAKE: "Stake / M&A", PROMOTER: "Promoter", EARNINGS: "Results", "CORP ACTION": "Corporate action", IPO: "IPO", RATING: "Rating",
@@ -13,7 +13,7 @@ const MODE_LABEL = { TOP: "Top", LIVE: "Latest", "MY STOCKS": "My stocks", MOVER
 const TAG_LABEL = { "BANKS & FIN": "Banks & finance", IT: "IT", AUTO: "Auto", PHARMA: "Pharma & health", METALS: "Metals", ENERGY: "Oil & gas", FMCG: "FMCG", REALTY: "Realty", POWER: "Power", "CAP GOODS": "Capital goods",
   TELECOM: "Telecom", CEMENT: "Cement", CHEMICALS: "Chemicals", RBI: "RBI", FED: "Fed", INFLATION: "Inflation", CRUDE: "Crude", RUPEE: "Rupee", FII: "FII / DII flows", GDP: "GDP", TRADE: "Trade & tariffs", BUDGET: "Budget & GST", GLOBAL: "Global markets" };
 const TONE_WORD = { strong_positive: "Positive", mild_positive: "Slightly positive", neutral: "Neutral", mild_negative: "Slightly negative", strong_negative: "Negative" };
-const TONE_COLOR = { strong_positive: GREEN, mild_positive: "#6FD98F", neutral: TX3, mild_negative: "#FF8A80", strong_negative: RED };
+const TONE_COLOR = { strong_positive: GREEN, mild_positive: "#6FD98F", neutral: TX3, mild_negative: "#F58C92", strong_negative: RED };
 const WINDOWS = [["24 h", 1], ["3 days", 3], ["7 days", 7], ["30 days", 30]];
 const tagLabel = (t) => TAG_LABEL[t] || t[0] + t.slice(1).toLowerCase();
 export const newsDefaults = () => ({ rmode: "TOP", rq: "", days: 1, q: "", sort: "Priority", mode: "TOP", part: "Stories", res: {}, items: null, at: 0, busy: false, names: null, seen: null, ver: 0, built: -1 });

@@ -8,7 +8,7 @@ import { parseScreener, parsePeers, empty } from "./screener.js";
 import { lineChart } from "./charts.js";
 import * as NW from "./news.js";
 
-const COL = { g: "#30D158", r: "#FF453A", a: "#FF9F0A", c: "#5AC8FA", p: "#BF5AF2", y: "#FFD60A", t2: "#A3A3A3", t3: "#6B6B6B", w: "#EDEDED" };
+const COL = { g: "#36C68B", r: "#F0626B", a: "#F5A524", c: "#6CB8F5", p: "#A98FF3", y: "#EFC94C", t2: "#A4ADBD", t3: "#717B8E", w: "#E8EBF0" };
 const LIB = '<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>\n'
   + "<script>if(!window.LightweightCharts){document.write('<script src=\"https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js\"><\\/script>');}</script>";
 export const stockDefaults = () => ({ sym: null, code: "OV", data: {}, o: {}, ix: null, ixAt: 0, tpl: null, csv: {}, grp: null });
@@ -401,7 +401,7 @@ function bars(x, series, h) {                               // grouped bars with
   const W = 1000, H = Math.min(h, 280), all = series.flatMap((s) => s.y).filter((v) => v != null && isFinite(v)); if (!all.length) return "";
   let lo = Math.min(0, ...all), hi = Math.max(0, ...all); if (hi === lo) hi = lo + 1; const pad = (hi - lo) * 0.06; lo -= lo < 0 ? pad : 0; hi += pad;
   const n = x.length, gw = W / n, bw = (gw * 0.72) / series.length, Y = (v) => H - ((v - lo) / (hi - lo)) * H;
-  let out = `<line x1="0" x2="${W}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="#333" vector-effect="non-scaling-stroke"/>`;
+  let out = `<line x1="0" x2="${W}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="#2E3747" vector-effect="non-scaling-stroke"/>`;
   x.forEach((lab, i) => series.forEach((s, j) => { const v = s.y[i]; if (v == null || !isFinite(v)) return;
     out += `<rect x="${(i * gw + gw * 0.14 + j * bw).toFixed(1)}" y="${Math.min(Y(v), Y(0)).toFixed(1)}" width="${Math.max(1, bw - 1).toFixed(1)}" height="${Math.max(0.8, Math.abs(Y(v) - Y(0))).toFixed(1)}" rx="1.5" fill="${colr(s.color)}"><title>${esc(lab)} · ${esc(s.name)}: ${num(v, Math.abs(v) >= 100 ? 0 : 2)}</title></rect>`; }));
   const lbl = n <= 14 ? x : x.filter((_, i) => i % Math.ceil(n / 12) === 0);
@@ -425,7 +425,7 @@ function pictures(kind, d, C) {
   }
   if (kind === "heat") {
     const M = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const c = (v) => (v == null ? "transparent" : v >= 0 ? `rgba(48,209,88,${Math.min(0.85, 0.12 + Math.abs(v) / 12)})` : `rgba(255,69,58,${Math.min(0.85, 0.12 + Math.abs(v) / 12)})`);
+    const c = (v) => (v == null ? "transparent" : v >= 0 ? `rgba(54,198,139,${Math.min(0.85, 0.12 + Math.abs(v) / 12)})` : `rgba(240,98,107,${Math.min(0.85, 0.12 + Math.abs(v) / 12)})`);
     return `<div class="rp-tw"><table class="rp-heat"><thead><tr><th></th>${M.map((m) => `<th>${m}</th>`).join("")}</tr></thead><tbody>${d.years.map((y, i) => `<tr><td class="l">${y}</td>${d.Z[i].map((v) => `<td style="background:${c(v)}">${v == null ? "" : E.fx(v, 1, false, true)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
   if (kind === "dlvbars") {
@@ -436,7 +436,7 @@ function pictures(kind, d, C) {
   if (kind === "moves") {
     const n = d.length; if (n < 2) return "";
     const W = 1000, top = 170, gap = 10, vh = 46, mx = Math.max(1e-9, ...d.map((x) => Math.abs(x[1])).filter(isFinite)), vmx = Math.max(1e-9, ...d.map((x) => x[2]).filter(isFinite)), bw = W / n, mid = top / 2;
-    let p = `<line x1="0" x2="${W}" y1="${mid}" y2="${mid}" stroke="#2A2A30"/>`;
+    let p = `<line x1="0" x2="${W}" y1="${mid}" y2="${mid}" stroke="#2B3444"/>`;
     d.forEach(([dt, m, v, u], i) => { if (!isFinite(m)) return; const col = u ? COL.g : u === false ? COL.r : "#5A5A60", hh = (Math.abs(m) / mx) * (mid - 6), y = m >= 0 ? mid - hh : mid, x = i * bw + bw * 0.14, w = Math.max(0.8, bw * 0.72);
       const tip = `${E.dfmt(dt, "a d b Y")} · ${E.fx(m, 2, false, true)}%` + (isFinite(v) ? ` · vol ${E.qty(v)}` : "");
       p += `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${Math.max(0.8, hh).toFixed(2)}" rx="1.2" fill="${col}"><title>${esc(tip)}</title></rect>`;

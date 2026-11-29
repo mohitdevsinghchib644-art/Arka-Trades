@@ -4,7 +4,9 @@ import * as V from "./deskview.js";
 import * as O from "./omview.js";
 import * as MD from "./model.js";
 
-const ALL = [...MD.TABS, "Leaders", "Big players", "Options map"], LABEL = { Tonight: "Swing", "Day book": "Intraday" };      // tab ids stay as they were (saved in browsers); only the names shown change       // Leaders (the 20 strongest stocks, checked weekly) is back as the trend core; the Swing and Index rule books stay retired
+const ALL = [...MD.TABS, "Leaders", "Big players", "Options map"], LABEL = { Tonight: "Swing", "Day book": "Intraday", Market: "Market state" };
+const GROUPS = [["Trade", ["Plan", "Live", "Tonight", "Day book", "Journal"]], ["Evidence", ["Edge", "Track record", "Validation", "Charts", "Method", "Lab"]], ["Market", ["Market", "Leaders", "Big players", "Options map"]]];      // stage 40: fifteen tabs in three groups
+const groupOf = (t) => GROUPS.find(([, l]) => l.includes(t)) || GROUPS[0];      // tab ids stay as they were (saved in browsers); only the names shown change       // Leaders (the 20 strongest stocks, checked weekly) is back as the trend core; the Swing and Index rule books stay retired
 
 const saved = () => { try { return JSON.parse(localStorage.getItem("arka_desk_size") || "{}"); } catch { return {}; } };
 export const deskDefaults = () => { const z = saved(); return { tab: (() => { const t = new Date(Date.now() + 330 * 60000), m = t.getUTCHours() * 60 + t.getUTCMinutes(); return t.getUTCDay() >= 1 && t.getUTCDay() <= 5 && m >= 540 && m <= 930 ? "Live" : "Plan"; })(), C: null, chain: null, log: null, sectors: null, capL: z.capL ?? 200000, capS: z.capS ?? 100000, risk: z.risk ?? 1, chartL: "", chartS: "", busy: {}, om: null, omPick: "", omFlt: "All", omExp: {}, omSym: "", omS: {} }; };
@@ -56,7 +58,7 @@ function optionsMap() {                                      // fno_page._option
 }
 export function page() {
   const D = S.fd, Sg = S.sig, head = (sub) => `<div class="hd"><div><h1>Arka Model</h1><div class="sub">${sub}</div></div></div>`;
-  const tab0 = ALL.includes(D.tab) ? D.tab : "Plan", tabs0 = `<div class="seg fd-tabs">${ALL.map((x) => `<button class="${x === tab0 ? "on" : ""}" data-act="fdtab" data-v="${x}">${LABEL[x] || x}</button>`).join("")}</div>`;
+  const tab0 = ALL.includes(D.tab) ? D.tab : "Plan", G0 = groupOf(tab0), tabs0 = `<div class="fd-nav"><div class="fd-grp" role="group" aria-label="Sections of this page">${GROUPS.map(([g, l]) => `<button class="${g === G0[0] ? "on" : ""}" data-act="fdtab" data-v="${(D.last && l.includes(D.last[g]) && D.last[g]) || l[0]}">${g}</button>`).join("")}</div><div class="seg fd-tabs">${ALL.map((x) => `<button class="${x === tab0 ? "on" : ""}${G0[1].includes(x) ? "" : " off"}" data-act="fdtab" data-v="${x}">${LABEL[x] || x}</button>`).join("")}</div></div>`;
   if (MD.TABS.includes(tab0)) return `<div class="fdp">${head("Machine-learning desk for F&O stocks · the model's trades followed live, the evening NIFTY call, swing and intraday trades with exact levels, and the full record")}${tabs0}${MD.view(tab0)}</div>`;
   if (S.sigErr && !Sg) return `<div class="fdp">${head("")}${tabs0}<div class="card"><div class="empty"><b>The positioning file could not be read</b>${esc(S.sigErr)}</div></div></div>`;
   if (!Sg) return `<div class="fdp">${head("Loading…")}${tabs0}<div class="card"><div class="note">Loading…</div></div></div>`;
@@ -89,7 +91,7 @@ export function input(el, ev) {                               // capital, risk o
 }
 export function act(name, el) {
   const D = S.fd, v = el.dataset.v;
-  if (name === "fdtab") { D.tab = v; window.scrollTo(0, 0); paint(); return load(); }
+  if (name === "fdtab") { D.tab = v; D.last = { ...(D.last || {}), [groupOf(v)[0]]: v }; window.scrollTo(0, 0); paint(); return load(); }
   if (name === "fdom") { D.omPick = v; return paint(); }
   if (name === "fdomflt") { D.omFlt = v; return paint(); }
   if (name === "fdomexp") { const x = Object.values((D.om || {}).indexes || {}).find((i) => i.name === D.omPick) || Object.values((D.om || {}).indexes || {})[0]; if (x) D.omExp[x.sym] = v; return paint(); }

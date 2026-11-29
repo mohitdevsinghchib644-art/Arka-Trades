@@ -4,7 +4,7 @@
 import { fx } from "./rsengine.js";
 import { e, ok, num, px, pct, cls, qty, day } from "./deskview.js";
 
-export const GREEN = "var(--green,#22C55E)", RED = "var(--red,#EF4444)", AMBER = "var(--amber,#F59E0B)", BLUE = "var(--c,#3B82F6)";
+export const GREEN = "var(--green,#36C68B)", RED = "var(--red,#F0626B)", AMBER = "var(--amber,#F5A524)", BLUE = "var(--c,#3B82F6)";
 export const FILTERS = ["All", "Top fifth", "Bottom fifth", "Long build-up", "Short build-up", "Short covering", "Long unwinding", "Options expensive", "Options cheap", "Open interest up", "Open interest down", "My watchlist"];
 const f = (v, d) => fx(v, d, false);
 const pyRound = (v) => { const r = Math.round(v); return Math.abs(v % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r; };
@@ -69,7 +69,7 @@ export function levelBar(lv) {
   const band = ok(mv) ? `<div class="bd" style="left:${f(pos(fut - mv), 1)}%;width:${f(pos(fut + mv) - pos(fut - mv), 1)}%"></div>` : "";
   const ticks = good.map(([v, c, n]) => `<i style="left:${f(pos(v), 1)}%;background:${c}" title="${e(n)} ${px(v)}"></i>`).join("");
   const items = good.map(([v, c, n]) => [`${n} ${px(v)}`, c, ""]);
-  if (ok(mv)) items.push([`Priced 10-session range ±${px(mv)}`, "rgba(161,161,170,.35)", ""]);
+  if (ok(mv)) items.push([`Priced 10-session range ±${px(mv)}`, "rgba(164,173,189,.35)", ""]);
   return `<div class="fo-bar"><div class="tr"></div>${band}${ticks}</div>${legend(items)}`;
 }
 export function histCharts(hist, withOi = true, four = true) {
@@ -141,13 +141,13 @@ export function quadrant(stocks) {
   const pxx = (x) => 50 + Math.max(-1, Math.min(1, x / mx)) * 46, pyy = (y) => 50 - Math.max(-1, Math.min(1, y / my)) * 44;
   const far = new Set(stable(pts.map((p, i) => [p, i]), ([p]) => -((p[1] / mx) ** 2 + (p[2] / my) ** 2)).slice(0, 14).map(([, i]) => i));
   let dots = "";
-  pts.forEach(([s, x, y], i) => { const colr = s.level > 0 ? "#22C55E" : s.level < 0 ? "#EF4444" : "#71717A";
+  pts.forEach(([s, x, y], i) => { const colr = s.level > 0 ? "#36C68B" : s.level < 0 ? "#F0626B" : "#7A8496";
     dots += `<i style="left:${f(pxx(x), 1)}%;top:${f(pyy(y), 1)}%;background:${colr}" title="${e(s.sym)} · price ${pct(x)} · open interest ${pct(y)} · ${e(s.verdict)}"></i>`;
     if (far.has(i)) dots += `<em style="left:${f(pxx(x), 1)}%;top:${f(pyy(y), 1)}%">${e(s.sym)}</em>`; });
-  const q = '<span class="q" style="right:0;top:0;color:#22C55E">Long build-up</span><span class="q" style="left:0;top:0;color:#EF4444">Short build-up</span><span class="q" style="right:0;bottom:0">Short covering</span><span class="q" style="left:0;bottom:0">Long unwinding</span>';
+  const q = '<span class="q" style="right:0;top:0;color:#36C68B">Long build-up</span><span class="q" style="left:0;top:0;color:#F0626B">Short build-up</span><span class="q" style="right:0;bottom:0">Short covering</span><span class="q" style="left:0;bottom:0">Long unwinding</span>';
   const tiles = '<div class="fo-tiles four">' + ["Long build-up", "Short build-up", "Short covering", "Long unwinding"].map((kk) => tile(kk, String(stocks.filter((s) => s.buildup === kk).length), "stocks today")).join("") + "</div>";
   return `<div class="fo-quad"><div class="h" style="top:50%"></div><div class="v" style="left:50%"></div>${q}${dots}</div><div class="fo-xl" style="margin-right:0"><span>price fell ${pct(-mx, 0)}</span><span>left to right: price over 5 sessions · bottom to top: open interest over 5 sessions</span>` +
-    `<span>price rose ${pct(mx, 0)}</span></div>${legend([["Model: upper two fifths", "#22C55E", ""], ["Middle", "#71717A", ""], ["Lower two fifths", "#EF4444", ""]])}${tiles}`;
+    `<span>price rose ${pct(mx, 0)}</span></div>${legend([["Model: upper two fifths", "#36C68B", ""], ["Middle", "#7A8496", ""], ["Lower two fifths", "#F0626B", ""]])}${tiles}`;
 }
 // ── the three views of fno_page._options_map ──
 export const stocksView = (stocks, flt, mine) => { const rows = pick(stocks, flt, mine); return grid("two", card("Price and open interest map", `${stocks.length} stocks · last 5 sessions`, quadrant(stocks)), card("F&O stocks", `${rows.length} shown`, stockTable(rows), true)); };

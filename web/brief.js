@@ -7,9 +7,9 @@ import { fx } from "./rsengine.js";
 export const briefDefaults = () => ({ data: undefined, err: "", day: "", busy: false, job: null, valid: null, validAsked: false });
 const KINDS = { company: "Company", sector: "Sector", macro: "Macro and policy", plumbing: "Market structure" };
 const TYPES = { earnings: "Earnings", deal: "Deal", ipo: "IPO", flows: "Flows", rating: "Rating", other: "Also" };
-const KIND_C = { company: "#5AC8FA", sector: "#BF5AF2", macro: "#FFD60A", plumbing: "#FF9F0A" };
-const IMP = [[/bearish|headwind|negative|pressure|risk|weak|drag|downside|caution/, "#FF453A"], [/bullish|supportive|tailwind|positive|boost|upside|strong|relief/, "#30D158"],
-  [/^watch|confirms|awaits|due /, "#FF9F0A"], [/read-through|read through|signals|implies/, "#5AC8FA"], [/noise/, "#71717A"]];
+const KIND_C = { company: "#6CB8F5", sector: "#A98FF3", macro: "#EFC94C", plumbing: "#F5A524" };
+const IMP = [[/bearish|headwind|negative|pressure|risk|weak|drag|downside|caution/, "#F0626B"], [/bullish|supportive|tailwind|positive|boost|upside|strong|relief/, "#36C68B"],
+  [/^watch|confirms|awaits|due /, "#F5A524"], [/read-through|read through|signals|implies/, "#6CB8F5"], [/noise/, "#7A8496"]];
 const SQL_SETUP = `create table if not exists public.arka_briefs (
   day date not null,
   kind text not null default 'am',
@@ -22,7 +22,7 @@ const parseDay = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || "") ? new Date(d + "T00
 const longDay = (d) => { const t = parseDay(d); return t ? `${DAYS_L[t.getUTCDay()]} ${String(t.getUTCDate()).padStart(2, "0")} ${MON_L[t.getUTCMonth()]} ${t.getUTCFullYear()}` : String(d || ""); };
 const shortDay = (d) => { const t = parseDay(d); return t ? `${DAYS_L[t.getUTCDay()].slice(0, 3)} ${String(t.getUTCDate()).padStart(2, "0")} ${MON_L[t.getUTCMonth()].slice(0, 3)}` : String(d || ""); };
 const istNow = () => new Date(Date.now() + 330 * 60000), today = () => istNow().toISOString().slice(0, 10);
-const impColor = (tag) => { const t = String(tag).toLowerCase(); for (const [rx, c] of IMP) if (rx.test(t)) return c; return "#A1A1AA"; };
+const impColor = (tag) => { const t = String(tag).toLowerCase(); for (const [rx, c] of IMP) if (rx.test(t)) return c; return "#A4ADBD"; };
 const href = (u) => (/^https?:\/\//i.test(String(u || "")) ? esc(u) : "");
 
 // ── numbers (_f_last, _f_chg, _move, _cls) ──
@@ -73,7 +73,7 @@ export function briefHtml(b, mine = new Set(), valid = null) {
   out += `<div class="db-g">${wrap}${side}</div>`;
   const deep = b.deep || [], stories = deep.map((d, k) => {
     const i = k + 1, span = i === 1 && deep.length % 2 === 1 ? "c12" : "c6";      // an odd count: the lead story takes the full width
-    const tags = `<span class="db-num">${String(i).padStart(2, "0")}</span><span class="db-tag" style="--c:${KIND_C[d.kind] || "#A1A1AA"}">${KINDS[d.kind] || "Macro and policy"}</span><span class="db-tag">${esc(d.region || "")}</span>${d.update ? '<span class="db-tag" style="--c:#FF9F0A">Update</span>' : ""}`;
+    const tags = `<span class="db-num">${String(i).padStart(2, "0")}</span><span class="db-tag" style="--c:${KIND_C[d.kind] || "#A4ADBD"}">${KINDS[d.kind] || "Macro and policy"}</span><span class="db-tag">${esc(d.region || "")}</span>${d.update ? '<span class="db-tag" style="--c:#F5A524">Update</span>' : ""}`;
     let parts = d.update && d.changed ? `<div class="db-part chg"><small>What changed</small><div class="tx">${esc(d.changed)}</div></div>` : "";
     parts += `<div class="db-part"><small>What happened</small><div class="tx">${esc(d.what)}</div></div><div class="db-part"><small>Why it matters</small><div class="tx">${esc(d.why)}</div></div>`;
     if (d.watch) parts += `<div class="db-part"><small>Watch next</small><div class="tx">${esc(d.watch)}</div></div>`;

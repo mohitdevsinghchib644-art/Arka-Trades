@@ -12,7 +12,7 @@ const SPEEDS = { Fast: 0, Balanced: 1024, Deep: null };
 const LAYERS = [["zones", "Zones"], ["levels", "Levels"], ["lines", "Trendlines"], ["plan", "Trade plan"], ["mas", "Moving averages"], ["markers", "Signals"]];
 const TEACH = ["Import PDF", "Label zones", "From screenshot", "Quick rules", "Zone style"];
 const KIND_LABEL = { setup: "SETUP", lesson: "LESSON", feedback: "LABELLED ZONES", style: "ZONE STYLE", call: "LOGGED PLAN" };
-const G = "#30D158", R = "#FF453A", AM = "#FF9F0A", CY = "#5AC8FA", PU = "#BF5AF2", T2 = "#A3A3A3", T3 = "#6B6B6B", IV = "#ECECEC";
+const G = "#36C68B", R = "#F0626B", AM = "#F5A524", CY = "#6CB8F5", PU = "#A98FF3", T2 = "#A4ADBD", T3 = "#717B8E", IV = "#E8EBF0";
 export const aaDefaults = () => ({ mode: "ANALYZE", items: null, itemsErr: "", loading: false, cloud: null, ai: null, model: "", speed: "Balanced", ticker: "", window: 120, risk: 1000, note: "", useAi: true,
   recents: [], report: null, busy: false, steps: [], t0: 0, err: "", show: Object.fromEntries(LAYERS.map(([k]) => [k, true])), qa: [], ask: "", asking: false,
   radar: { src: "My watchlist", txt: "", track: true, res: null, busy: false, err: "", prog: "" }, trackUniv: null, journal: { key: "", res: null, busy: false, pick: "", sure: false },
@@ -270,7 +270,7 @@ export function renderPng(df, spec, window = 110, ttl = "", dpi = 120) {
   const line = (xa, ya, xb, yb, c, w = 1, dash = []) => { g.strokeStyle = c; g.lineWidth = w; g.setLineDash(dash); g.beginPath(); g.moveTo(xa, ya); g.lineTo(xb, yb); g.stroke(); g.setLineDash([]); };
   const text = (s, x, y, c, sz = 8, align = "left", base = "middle", b = "") => { g.fillStyle = c; g.font = font(sz, b); g.textAlign = align; g.textBaseline = base; g.fillText(s, x, y); };
   const alpha = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
-  g.strokeStyle = "#2B2B2B"; g.lineWidth = 1; g.strokeRect(ax.l, ax.t, ax.r - ax.l, ax.b - ax.t); g.strokeRect(ax.l, av.t, ax.r - ax.l, av.b - av.t);
+  g.strokeStyle = "#2B3444"; g.lineWidth = 1; g.strokeRect(ax.l, ax.t, ax.r - ax.l, ax.b - ax.t); g.strokeRect(ax.l, av.t, ax.r - ax.l, av.b - av.t);
   const st = niceStep((ymx - ymn + 2 * pad) / 6); for (let v = Math.ceil((ymn - pad) / st) * st; v <= ymx + pad; v += st) { line(ax.l, Y(v), ax.r, Y(v), "#151515", 0.6 * dpi / 72); text(fx(v, v >= 1000 ? 0 : 2, false), ax.l - pt(4), Y(v), T2, 8, "right"); }
   g.save(); g.beginPath(); g.rect(ax.l, ax.t, ax.r - ax.l, ax.b - ax.t); g.clip();
   for (const z of spec.zones) { const c = z.type === "demand" ? G : R, xa = X(Math.max(z.s, start) - start), xb = X(m + ext);
@@ -309,8 +309,8 @@ const pngBase64 = (df, spec, window, ttl, dpi) => renderPng(df, spec, window, tt
 const VCOL = { g: G, a: AM, m: T3, r: R };
 function ring(score, color) {
   const c = 2 * Math.PI * 34;
-  return `<svg width="92" height="92" viewBox="0 0 92 92"><circle cx="46" cy="46" r="34" fill="none" stroke="#232326" stroke-width="6"/><circle cx="46" cy="46" r="34" fill="none" stroke="${color}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${fx((Math.max(0, Math.min(100, score)) / 100) * c, 1, false)} ${fx(c, 1, false)}" transform="rotate(-90 46 46)"/>
-    <text x="46" y="51" text-anchor="middle" font-size="24" font-weight="600" fill="#EDEDEF">${score}</text><text x="46" y="66" text-anchor="middle" font-size="9" fill="#71717A">score</text></svg>`;
+  return `<svg width="92" height="92" viewBox="0 0 92 92"><circle cx="46" cy="46" r="34" fill="none" stroke="#232A37" stroke-width="6"/><circle cx="46" cy="46" r="34" fill="none" stroke="${color}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${fx((Math.max(0, Math.min(100, score)) / 100) * c, 1, false)} ${fx(c, 1, false)}" transform="rotate(-90 46 46)"/>
+    <text x="46" y="51" text-anchor="middle" font-size="24" font-weight="600" fill="#E8EBF0">${score}</text><text x="46" y="66" text-anchor="middle" font-size="9" fill="#7A8496">score</text></svg>`;
 }
 function hero(r) {
   const det = r.det, ai = r.ai || {}, [label, vc] = E.verdictText(r), color = VCOL[vc], score = r.score, grade = ai.grade || E.gradeFor(score), chg = det.day_chg_pct, struct = det.structure;
@@ -388,7 +388,7 @@ function scenarios(ai) {
     const lvl = typeof s.level === "number" ? f(s.level) + (s.ref ? ` · ${esc(s.ref)}` : "") : "—";
     return `<div class="aa-sc" style="--c:${c}"><div class="t">${t}</div><div class="l">${lvl}</div><div class="d"><b>Trigger:</b> ${esc(tx(s.trigger))}<br><b>Path:</b> ${esc(tx(s.path))}</div></div>`; }).join("")}</div>`;
 }
-const pctCell = (n, p, base = null) => (!n || p == null ? '<td class="r mu">—</td>' : `<td class="r" style="color:${base == null ? "#D4D4D8" : p > base ? G : p < base - 5 ? R : "#D4D4D8"}">${fx(p, 0, false)}% <span class="mu">of ${n}</span></td>`);
+const pctCell = (n, p, base = null) => (!n || p == null ? '<td class="r mu">—</td>' : `<td class="r" style="color:${base == null ? "#D0D5DE" : p > base ? G : p < base - 5 ? R : "#D0D5DE"}">${fx(p, 0, false)}% <span class="mu">of ${n}</span></td>`);
 function trackTable(tr, universe = null) {
   const g = tr.groups; if (!g["All zones"].formed) return '<div class="aa-empty">No zone of your style formed on this stock in the last two years.</div>';
   const rows = [], line = (label, x, bold) => rows.push(`<tr><td>${bold ? `<b>${esc(label)}</b>` : esc(label)}</td><td class="r">${x.formed}</td><td class="r">${x.tested}</td>${pctCell(x.n1, x.p1, 50)}${pctCell(x.n2, x.p2, 33.3)}<td class="r">${x.exp2 == null ? "—" : `<span style="color:${x.exp2 > 0 ? G : x.exp2 < 0 ? R : T2}">${fx(x.exp2 || 0, 2, false, true)} R</span>`}</td></tr>`);
@@ -489,7 +489,7 @@ function radarView() {
   const rows = res.rows.map((x) => { const sc = x.score, scol = sc >= 72 ? G : sc >= 50 ? AM : T3, zc = x.ztype === "demand" ? G : x.ztype === "supply" ? R : T3;
     return `<tr><td><a class="sc-lk" data-act="aarun" data-v="${esc(x.symbol)}">${esc(x.symbol)}</a></td><td class="r">${f(x.close)}</td><td class="r" style="color:${x.chg >= 0 ? G : R}">${x.chg >= 0 ? "▲" : "▼"} ${fx(Math.abs(x.chg), 2, false)}%</td><td>${esc(x.structure)}</td>
       <td class="r">${f(x.rsi, 0)}</td><td>${x.zone ? pill(E.cap(x.ztype), zc) + " " + esc(x.zone) : "—"}</td><td class="r">${x.quality ?? "—"}</td><td>${esc(x.status || "—")}</td><td class="r">${x.dist_pct != null ? f(x.dist_pct) + "%" : "—"}</td>
-      <td>${esc(x.direction || "—")}</td><td class="r">${x.rr ? E.pyRepr(x.rr) + " R" : "—"}</td><td class="r" style="color:${x.blocked ? R : "#CFCFCF"}">${x.room_r != null ? E.pyRepr(x.room_r).replace(/\.0$/, "") + " R" : "—"}</td><td>${qbar(sc, scol)}</td></tr>`; });
+      <td>${esc(x.direction || "—")}</td><td class="r">${x.rr ? E.pyRepr(x.rr) + " R" : "—"}</td><td class="r" style="color:${x.blocked ? R : "#D0D5DE"}">${x.room_r != null ? E.pyRepr(x.room_r).replace(/\.0$/, "") + " R" : "—"}</td><td>${qbar(sc, scol)}</td></tr>`; });
   o += table(["Symbol", "Price", "1D", "Trend", "RSI", "Nearest zone", "Quality", "Status", "Distance", "Plan", "T1 R:R", "Room", "Readiness"], rows)
     + `<div class="aa-cap">Scanned ${esc(res.at)}. Readiness = zone quality, proximity, trend, weekly confluence and confirmation. Tap a symbol for the full AI read.</div>`;
   if (res.track) o += sec("Track record of your zone style on this list", `${res.track.n_stocks || 0} stocks · 2 years · replayed with no hindsight`) + trackTable(res.track)
@@ -599,7 +599,7 @@ function playbookView() {
       const meta = { setup: `${(p.conditions || []).length} rules · ${(p.zone_definitions || []).length} zone definitions`, lesson: `${(p.zone_definitions || []).length} zone definitions · ${(p.line_definitions || []).length} line definitions`,
         feedback: `${(p.labels || []).filter((x) => x.approved).length} mine · ${(p.labels || []).filter((x) => !x.approved).length} not mine`, style: Object.entries(p.params || {}).slice(0, 4).map(([k, v]) => `${k} ${E.pyStr(v)}`).join(", ") }[kind];
       const open = A.open[it.item_id];
-      o += `<div class="aa-item" style="--c:${it.active ? colors[kind] : "#2B2B2B"}"><div class="h"><b>${esc(it.name)}</b>${pill(it.active ? "Active" : "Off", it.active ? G : T3)}</div><div class="d">${esc(E.pyStr(desc).slice(0, 260))}<br>${esc(meta)} · saved ${esc(String(it.saved_at).slice(0, 10))}${it._local ? " · this browser tab only" : ""}</div>
+      o += `<div class="aa-item" style="--c:${it.active ? colors[kind] : "#2B3444"}"><div class="h"><b>${esc(it.name)}</b>${pill(it.active ? "Active" : "Off", it.active ? G : T3)}</div><div class="d">${esc(E.pyStr(desc).slice(0, 260))}<br>${esc(meta)} · saved ${esc(String(it.saved_at).slice(0, 10))}${it._local ? " · this browser tab only" : ""}</div>
         <div class="aa-ia"><label class="aa-tg"><input type="checkbox" data-aa="act" data-k="${esc(it.item_id)}"${it.active ? " checked" : ""}><span>Active</span></label><button class="btn sm" data-act="aaview" data-v="${esc(it.item_id)}">${open ? "Hide details" : "View details"}</button>
         ${A.sure[it.item_id] ? `<button class="btn sm red" data-act="aadel" data-v="${esc(it.item_id)}">Delete for good</button><button class="btn sm" data-act="aasure" data-v="${esc(it.item_id)}">Keep</button>` : `<button class="btn sm" data-act="aasure" data-v="${esc(it.item_id)}">Delete…</button>`}</div>${open ? pretty(p) : ""}</div>`; }
   }

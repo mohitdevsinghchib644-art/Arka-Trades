@@ -110,11 +110,11 @@ const kpi = (label, value, sub = "", c = "") => `<div class="sc-kpi bx-kpi"><sma
 const table = (head, rows, left = 1) => `<div class="tw"><table class="sc-t bx-t"><thead><tr>${head.map((h, i) => `<th class="${i >= left ? "r" : ""}">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td class="${i >= left ? "r" : ""}">${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 function stockChart(res, sym) {
   const P = res.px[sym], tr = res.trades.filter((t) => t.symbol === sym), s0 = res.start_i, ex = res.cfg.ex, st = tr.length ? B.tradeStats(tr.map((t) => t.r)) : { n: 0 };
-  const series = [{ n: "Close", c: "#F2F2F5", v: P.c, w: 1.4 }].concat(P.trail ? [{ n: `${ex.trail_n}-day ${ex.trail_kind}`, c: "var(--amber)", v: P.trail, w: 1.1 }] : []);
+  const series = [{ n: "Close", c: "#F0F2F6", v: P.c, w: 1.4 }].concat(P.trail ? [{ n: `${ex.trail_n}-day ${ex.trail_kind}`, c: "var(--amber)", v: P.trail, w: 1.1 }] : []);
   const marks = tr.map((t) => [t.entry_i - s0, t.entry, "up"]).concat(tr.filter((t) => t.reason !== "Open at end").map((t) => [t.exit_i - s0, t.exit, "dn"]));
   const sub = st.n ? `${st.n} trades · ${f(st.win, 0)}% won · ${fs(st.exp)}R per trade · total ${fs(st.total_r, 1)}R` : "no trades";
   return `<div class="card pad"><div class="bx-ch">${esc(sym)} with your trades<em>${sub}</em></div>${lineChart(P.d, series, { h: innerWidth < 900 ? 220 : 300, log: true, marks, fmt: (v) => f(v) })}
-    ${legend([["Close (adjusted for splits and dividends)", "#F2F2F5"]].concat(P.trail ? [[`${ex.trail_n}-day ${ex.trail_kind}`, "var(--amber)"]] : []).concat([["Buy ▲", "var(--up)", true], ["Sell ▼", "var(--dn)", true]]))}
+    ${legend([["Close (adjusted for splits and dividends)", "#F0F2F6"]].concat(P.trail ? [[`${ex.trail_n}-day ${ex.trail_kind}`, "var(--amber)"]] : []).concat([["Buy ▲", "var(--up)", true], ["Sell ▼", "var(--dn)", true]]))}
     ${INDICES[sym] || sym.startsWith("^") ? "" : `<div class="bx-act"><a class="btn sm" href="#/s/${encodeURIComponent(sym)}">Open ${esc(sym)} in the terminal</a></div>`}</div>`;
 }
 function results(res) {
@@ -122,8 +122,8 @@ function results(res) {
   if (res.missing.length) out += `<div class="card sc-warn">No price history for: ${esc(res.missing.join(", "))}. Left out; check the NSE symbols.</div>`;
   if (res.no_vol.length && cfg.rules.some((r) => ["vol_mult", "vol_dry", "turnover_min", "x_vol_mult_n", "x_vol_gt_prev"].includes(r.type)))
     out += `<div class="card sc-warn">${esc(res.no_vol.join(", "))} has no traded volume (an index), so your volume condition can never be true for it and it gives no trades. Remove the volume line to test an index.</div>`;
-  if (!tr.length) return out + `<div class="card bx-verdict" style="--c:#FFD60A"><b>No trades</b><p>Your buy conditions were never all true on the same day for ${esc(names)} between ${res.first} and ${res.last}, or every signal was skipped at the entry. Loosen or remove one condition and run again.</p></div>`;
-  const [tone, head, body] = B.verdict(res), col = { good: "var(--up)", warn: "#FFD60A", bad: "var(--dn)" }[tone];
+  if (!tr.length) return out + `<div class="card bx-verdict" style="--c:#EFC94C"><b>No trades</b><p>Your buy conditions were never all true on the same day for ${esc(names)} between ${res.first} and ${res.last}, or every signal was skipped at the entry. Loosen or remove one condition and run again.</p></div>`;
+  const [tone, head, body] = B.verdict(res), col = { good: "var(--up)", warn: "#EFC94C", bad: "var(--dn)" }[tone];
   out += `<div class="card bx-verdict" style="--c:${col}"><b>${esc(head)}</b><p>${esc(body)}</p><p class="mu">${esc(names)} · ${res.first} to ${res.last} · ${cfg.rules.length} buy conditions · costs ${f(cfg.cost)}% per round trip · buys the day after the signal</p></div>`;
   const s = B.tradeStats(tr.map((t) => t.r), tr.map((t) => t.days)), cs = B.curveStats(res.curve), pf = isFinite(s.pf) ? f(s.pf) : "∞", retMean = B.npMean(tr.map((t) => t.ret_pct));
   const kp = [kpi("Trades", `${s.n}`, `${f(s.win, 0)}% won`), kpi("Average result per trade", R(s.exp), `${fs(retMean)}% of the buy price`, cls(s.exp)),
@@ -133,10 +133,10 @@ function results(res) {
     if (res.bench_stats) kp.push(kpi("NIFTY 50, buy and hold", `${fs(res.bench_stats.cagr, 1)}% a year`, `deepest fall ${f(res.bench_stats.maxdd, 1)}%`)); }
   out += `<div class="sc-kpis bx-kpis">${kp.join("")}</div><div class="mini bx-line">R is your risk on a trade: the distance from the buy price to the stop. +2R means the trade made twice what it risked; −1R is a full stop-out.</div>`;
   if (cs && res.curve.v.length > 2) {
-    const base = res.curve.v.map((v) => (v / res.curve.v[0]) * 100), series = [{ n: "Your setup", c: "var(--amber)", v: base, w: 1.8, fill: true }].concat(res.bench_curve ? [{ n: "NIFTY 50", c: "#9A9AA0", v: res.bench_curve, w: 1.2 }] : []);
+    const base = res.curve.v.map((v) => (v / res.curve.v[0]) * 100), series = [{ n: "Your setup", c: "var(--amber)", v: base, w: 1.8, fill: true }].concat(res.bench_curve ? [{ n: "NIFTY 50", c: "#9AA3B4", v: res.bench_curve, w: 1.2 }] : []);
     const idle = res.symbols.length <= 5 ? " With one or a few instruments the money sits in cash between trades, so judge the setup by the result per trade more than by account growth." : "";
     out += `<div class="card pad"><div class="bx-ch">Account value<em>start 100 · risk ${L._n(cfg.risk)}% per trade · log scale</em></div>${lineChart(res.curve.d, series, { h: innerWidth < 900 ? 200 : 260, log: true, fmt: (v) => f(v, 1) })}
-      ${legend([["Your setup", "var(--amber)"], ["NIFTY 50 buy and hold", "#9A9AA0"]])}<div class="bx-ch" style="margin-top:14px">Fall from the previous peak<em>%</em></div>
+      ${legend([["Your setup", "var(--amber)"], ["NIFTY 50 buy and hold", "#9AA3B4"]])}<div class="bx-ch" style="margin-top:14px">Fall from the previous peak<em>%</em></div>
       ${lineChart(cs.dd.d, [{ n: "Fall from peak", c: "var(--dn)", v: cs.dd.v.map((x) => x * 100), w: 1.2, fill: true }], { h: 110, fmt: (v) => f(v, 1) + "%" })}
       <div class="mini">${tr.length} trades simulated, ${res.taken.length} taken by the account.${idle}</div></div>`;
   }

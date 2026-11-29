@@ -8,7 +8,7 @@ import * as FPI from "./fpi.js";
 import { dataBehind } from "./home.js";
 const ordn = (v) => { const k = Math.round(v), t = k % 100; return k + (t >= 11 && t <= 13 ? "th" : ["th", "st", "nd", "rd"][k % 10] || "th"); };      // 1st, 2nd, 3rd, 11th, 21st
 
-const GREEN = "#30D158", RED = "#FF453A", AMBER = "#FF9F0A", CYAN = "#5AC8FA", YELLOW = "#FFD60A", PURPLE = "#BF5AF2", T2 = "#A3A3A3", T3 = "#6B6B6B";
+const GREEN = "#36C68B", RED = "#F0626B", AMBER = "#F5A524", CYAN = "#6CB8F5", YELLOW = "#EFC94C", PURPLE = "#A98FF3", T2 = "#A4ADBD", T3 = "#717B8E";
 const QUAD_C = { Leading: GREEN, Weakening: YELLOW, Lagging: RED, Improving: CYAN, "": T3 };
 const ACT_C = { "Rotate in": GREEN, Hold: "#8AD66B", "Rotate out": RED, "Watch: improving": CYAN, "": T3 };
 const REG_C = { "Risk-on": GREEN, Neutral: YELLOW, "Risk-off": RED, Stress: RED, Unknown: T3 };
@@ -177,17 +177,17 @@ function rrg(d, snap) {                                       // Relative Rotati
   const W = 1000, H = 640, X = (x) => ((x - (100 - dx)) / (2 * dx)) * W, Y = (y) => H - ((y - (100 - dy)) / (2 * dy)) * H;
   const quad = [[X(100), 0, W - X(100), Y(100), GREEN, "Leading", "end", 22], [X(100), Y(100), W - X(100), H - Y(100), YELLOW, "Weakening", "end", H - 12], [0, Y(100), X(100), H - Y(100), RED, "Lagging", "start", H - 12], [0, 0, X(100), Y(100), CYAN, "Improving", "start", 22]];
   const svg = `<svg viewBox="0 0 ${W} ${H}" class="mf-rrg" role="img" aria-label="Relative rotation graph">${quad.map(([x, y, w, hh, c, t, a, ty]) => `<rect x="${x}" y="${y}" width="${w}" height="${hh}" fill="${c}" opacity=".05"/><text x="${a === "end" ? W - 12 : 12}" y="${ty}" text-anchor="${a}" fill="${c}" font-size="20">${t}</text>`).join("")}
-    <line x1="${X(100)}" x2="${X(100)}" y1="0" y2="${H}" stroke="#3a3a3e"/><line x1="0" x2="${W}" y1="${Y(100)}" y2="${Y(100)}" stroke="#3a3a3e"/>
+    <line x1="${X(100)}" x2="${X(100)}" y1="0" y2="${H}" stroke="#3A4456"/><line x1="0" x2="${W}" y1="${Y(100)}" y2="${Y(100)}" stroke="#3A4456"/>
     ${pts.map(([s, p]) => { const r = snap.find((x) => x.sector === s), c = QUAD_C[r.quadrant] || T3, [lx, ly] = p[p.length - 1];
       return `<g class="mf-dot" data-act="mfsec" data-v="${esc(s)}"><polyline points="${p.map(([x, y]) => `${X(x).toFixed(1)},${Y(y).toFixed(1)}`).join(" ")}" fill="none" stroke="${c}" stroke-width="2" opacity=".55"/>
-        <circle cx="${X(lx).toFixed(1)}" cy="${Y(ly).toFixed(1)}" r="8" fill="${c}" stroke="#0B0B0C" stroke-width="2"><title>${esc(s)} · RS-Ratio ${num(lx, 2)} · RS-Momentum ${num(ly, 2)}</title></circle>
-        <text x="${X(lx).toFixed(1)}" y="${(Y(ly) - 14).toFixed(1)}" text-anchor="middle" fill="#E4E4E7" font-size="13" stroke="#0B0B0C" stroke-width="4" paint-order="stroke">${esc(s.length > 22 ? s.slice(0, 21) + "…" : s)}</text></g>`; }).join("")}</svg>`;
+        <circle cx="${X(lx).toFixed(1)}" cy="${Y(ly).toFixed(1)}" r="8" fill="${c}" stroke="#0F131A" stroke-width="2"><title>${esc(s)} · RS-Ratio ${num(lx, 2)} · RS-Momentum ${num(ly, 2)}</title></circle>
+        <text x="${X(lx).toFixed(1)}" y="${(Y(ly) - 14).toFixed(1)}" text-anchor="middle" fill="#E2E6EC" font-size="13" stroke="#0F131A" stroke-width="4" paint-order="stroke">${esc(s.length > 22 ? s.slice(0, 21) + "…" : s)}</text></g>`; }).join("")}</svg>`;
   return `<div class="card pad">${svg}<div class="mf-ax"><span>← weaker than ${esc(d.bench)}</span><span>RS-Ratio (relative strength) →</span></div></div>`;
 }
 function viewMap(d, snap) {
   const F = S.mf;
   let out = `<div class="rg-ctl">${seg("mfshow", [["top", "Top 15 by score"], ["model", "Model holdings + watch"], ["all", "All sectors"]], F.show)}${seg("mftail", [[5, "last 5 sessions"], [10, "last 10"], [20, "last 20"]], F.tail)}</div>`;
-  out += note("<b>How to read it.</b> Right of 100 = outperforming the benchmark (RS-Ratio). Above 100 = that outperformance is accelerating (RS-Momentum). Sectors usually turn clockwise: <b style='color:#5AC8FA'>Improving</b> → <b style='color:#30D158'>Leading</b> → <b style='color:#FFD60A'>Weakening</b> → <b style='color:#FF453A'>Lagging</b>. The best time to be in a sector is the move from Improving into Leading; the time to leave is when it rolls into Weakening and its rank falls. The map shows direction; the score and trend filter decide. Tap a dot to open that sector.") + rrg(d, snap);
+  out += note("<b>How to read it.</b> Right of 100 = outperforming the benchmark (RS-Ratio). Above 100 = that outperformance is accelerating (RS-Momentum). Sectors usually turn clockwise: <b style='color:#6CB8F5'>Improving</b> → <b style='color:#36C68B'>Leading</b> → <b style='color:#EFC94C'>Weakening</b> → <b style='color:#F0626B'>Lagging</b>. The best time to be in a sector is the move from Improving into Leading; the time to leave is when it rolls into Weakening and its rank falls. The map shows direction; the score and trend filter decide. Tap a dot to open that sector.") + rrg(d, snap);
   const moved = snap.filter((r) => r.quadrant !== r.quadrant_10_ago && r.quadrant_10_ago && r.quadrant);
   if (moved.length) out += h("Quadrant changes in the last 10 sessions") + tbl([["Rank", 1], ["Sector"], ["From"], ["To"], ["Score"]], moved.map((r) => `<tr data-act="mfsec" data-v="${esc(r.sector)}"><td class="r">${r.rank}</td><td><b>${esc(r.sector)}</b></td><td>${pill(r.quadrant_10_ago, QUAD_C[r.quadrant_10_ago] || T3)}</td><td>${pill(r.quadrant, QUAD_C[r.quadrant] || T3)}</td><td>${bar(r.rank_pct)}</td></tr>`));
   return out;
@@ -205,9 +205,9 @@ function viewSector(d, snap) {
   if (!sd) { loadFlow("sectors"); return out + note(S.mf.secErr ? esc(S.mf.secErr) : "Loading this sector's history and members…"); }
   const x = sd.s[pick]; if (!x) return out + note("No history for this sector.");
   const c = (t, sub, body) => `<div>${h(t, sub)}<div class="card pad">${body}</div></div>`;
-  out += `<div class="pf-2">${c("Price vs benchmark", "both rebased to 100 one year ago", lineChart(sd.d252, [{ n: pick, c: AMBER, v: x.lv, w: 1.8 }, { n: d.bench, c: "#A1A1AA", v: x.bv, w: 1.3 }, { n: "200-session average", c: "#52525B", v: x.tv, w: 1.2 }], { h: 260, hlines: [[100, "#555"]], fmt: (v) => num(v, 1) }))}
-    ${c("Score rank over time", "percentile among all sectors (100 = best)", lineChart(sd.d252, [{ n: "Score percentile", c: CYAN, v: x.rank, w: 1.5 }], { h: 260, hlines: [[50, "#555"]], fmt: (v) => num(v, 0) }))}</div>
-    <div class="pf-2">${c("Rotation path", "RS-Ratio and RS-Momentum", lineChart(sd.d180, [{ n: "RS-Ratio", c: AMBER, v: x.rr, w: 1.5 }, { n: "RS-Momentum", c: CYAN, v: x.rm, w: 1.5 }], { h: 240, hlines: [[100, "#555"]], fmt: (v) => num(v, 1) }))}
+  out += `<div class="pf-2">${c("Price vs benchmark", "both rebased to 100 one year ago", lineChart(sd.d252, [{ n: pick, c: AMBER, v: x.lv, w: 1.8 }, { n: d.bench, c: "#A4ADBD", v: x.bv, w: 1.3 }, { n: "200-session average", c: "#52525B", v: x.tv, w: 1.2 }], { h: 260, hlines: [[100, "#56617A"]], fmt: (v) => num(v, 1) }))}
+    ${c("Score rank over time", "percentile among all sectors (100 = best)", lineChart(sd.d252, [{ n: "Score percentile", c: CYAN, v: x.rank, w: 1.5 }], { h: 260, hlines: [[50, "#56617A"]], fmt: (v) => num(v, 0) }))}</div>
+    <div class="pf-2">${c("Rotation path", "RS-Ratio and RS-Momentum", lineChart(sd.d180, [{ n: "RS-Ratio", c: AMBER, v: x.rr, w: 1.5 }, { n: "RS-Momentum", c: CYAN, v: x.rm, w: 1.5 }], { h: 240, hlines: [[100, "#56617A"]], fmt: (v) => num(v, 1) }))}
     ${c("Breadth", "% of members above their 20 / 50 / 200-EMA", x.p50.length ? lineChart(sd.d250, [{ n: "20-EMA", c: CYAN, v: x.p20, w: 1.3 }, { n: "50-EMA", c: GREEN, v: x.p50, w: 1.4 }, { n: "200-EMA", c: PURPLE, v: x.p200, w: 1.3 }], { h: 240, fmt: (v) => num(v, 0) + "%" }) : '<div class="note">Breadth is not available for this sector.</div>')}</div>`;
   out += h("Strongest stocks inside it", `${x.n_members} members · sorted by 60-session return vs benchmark`);
   if (!x.stocks.length) return out + note("Constituents are NOT AVAILABLE for this sector.");
@@ -225,9 +225,9 @@ function viewProof(d, M) {
   out += kpis([["Model, per year", f(mm.cagr, 1, true, "%"), `${f(mm.excess_cagr, 1)} pts vs ${esc(d.bench)}`, mm.cagr > 0 ? "up" : "dn"], ["Benchmark, per year", f(bm.cagr, 1, true, "%"), `all sectors equal-weight ${f(em.cagr, 1, true, "%")}`],
     ["Worst fall", f(mm.max_dd, 1, false, "%"), `benchmark ${f(bm.max_dd, 1, false, "%")}`, "dn"], ["Sharpe (no risk-free)", f(mm.sharpe, 2, false), `benchmark ${f(bm.sharpe, 2, false)}`],
     ["Months beating benchmark", f(mm.months_beat, 0, false, "%"), `information ratio ${f(mm.info_ratio, 2, false)}`], ["Turnover", f(m.turnover, 1, false, "×/yr"), `${m.reviews} reviews over ${num(yrs, 1)} years`]]);
-  const c = m.curve, series = [{ n: "Model", c: AMBER, v: c.model, w: 2 }, { n: d.bench, c: "#D4D4D8", v: c.bench, w: 1.3 }, { n: "All sectors equal-weight", c: "#71717A", v: c.ew, w: 1.2 }];
+  const c = m.curve, series = [{ n: "Model", c: AMBER, v: c.model, w: 2 }, { n: d.bench, c: "#D0D5DE", v: c.bench, w: 1.3 }, { n: "All sectors equal-weight", c: "#7A8496", v: c.ew, w: 1.2 }];
   if (c.base) series.push({ n: "Plain 6-month momentum", c: CYAN, v: c.base, w: 1.2 });
-  out += h("Growth of ₹100", `walk-forward · signal at the close, trade next close · ${num(M.cost, 2)}% round-trip cost on every change`) + `<div class="card pad">${lineChart(c.d, series, { h: 340, hlines: [[100, "#555"]], fmt: (v) => num(v, 0) })}</div>`;
+  out += h("Growth of ₹100", `walk-forward · signal at the close, trade next close · ${num(M.cost, 2)}% round-trip cost on every change`) + `<div class="card pad">${lineChart(c.d, series, { h: 340, hlines: [[100, "#56617A"]], fmt: (v) => num(v, 0) })}</div>`;
   const alt = [["Model (these settings)", mm], ["Plain 6-month momentum, no filters", m.base_metrics], [`Model with regime filter ${M.regime ? "off" : "on"}`, M.other && M.other.ok ? M.other.metrics : null]].filter(([, x]) => x);
   out += tbl([["Variant"], ["Per year", 1], ["vs benchmark", 1], ["Worst fall", 1], ["Sharpe", 1], ["Months beating", 1]], alt.map(([n, x]) => `<tr><td><b>${esc(n)}</b></td><td class="r">${pc(x.cagr)}</td><td class="r">${pc(x.excess_cagr, 1, " pts")}</td><td class="r">${f(x.max_dd, 1, false, "%")}</td><td class="r">${f(x.sharpe, 2, false)}</td><td class="r">${f(x.months_beat, 0, false, "%")}</td></tr>`))
     + '<div class="note">If the plain 6-month ranking does as well as the model, the extra components add nothing on this data and the simpler rule is the better one.</div>';
@@ -236,7 +236,7 @@ function viewProof(d, M) {
     t.ic.map((x) => `<tr><td><b>${esc(lab(x.factor))}</b></td><td class="mf-wrap">${esc(IC_MEANING[x.factor] || "")}</td><td class="r">${pc(x.mean_ic, 3, "")}</td><td class="r">${f(x.t_stat, 1, false)}</td><td class="r">${f(x.pct_positive, 0, false, "%")}</td><td class="r">${x.dates}</td></tr>`))
     + '<div class="note">IC +0.05 or more with a t-stat above 2 is a useful signal; around 0 means no measurable edge on this history. Sectors move together, so the t-stat overstates certainty a little.</div>';
   const q = t.quintiles || [];
-  if (q.some((x) => ok(x.mean_excess))) { const mx = Math.max(0.01, ...q.map((x) => Math.abs(x.mean_excess || 0))), cols = [RED, "#E07A5F", "#71717A", "#8AD66B", GREEN];
+  if (q.some((x) => ok(x.mean_excess))) { const mx = Math.max(0.01, ...q.map((x) => Math.abs(x.mean_excess || 0))), cols = [RED, "#E07A5F", "#7A8496", "#8AD66B", GREEN];
     out += h("Top fifth vs bottom fifth", `average return vs benchmark over the next ${hz} sessions, by score quintile`) + `<div class="card pad"><div class="mf-q">${q.map((x, i) => `<div><b class="${(x.mean_excess || 0) >= 0 ? "up" : "dn"}">${f(x.mean_excess, 2, true, " pp")}</b><div class="col"><i style="height:${((Math.abs(x.mean_excess || 0) / mx) * 50).toFixed(1)}%;${(x.mean_excess || 0) >= 0 ? "bottom:50%" : "top:50%"};background:${cols[i]}"></i></div><span>${esc(x.quintile)}</span></div>`).join("")}</div></div>`
       + `<div class="note">Top minus bottom: ${f(t.spread_mean, 2)} pp per ${hz} sessions, positive on ${f(t.spread_beat, 0, false)}% of ${t.dates} dates. A useful score shows the bars rising from bottom to top.</div>`; }
   if (t.cut && m.stability) { const cut = new Date(t.cut + "T00:00:00").toLocaleDateString("en-IN", { month: "short", year: "numeric" });
@@ -258,7 +258,7 @@ function sortTable(d, keys, id, def) {                         // sortable table
 }
 function viewBreadth(d) {
   return h("Participation by sector", "level and direction are separate columns · tap a heading to sort") + sortTable(d, ["sector", "n_bar", "pct20", "d20_stocks_10", "pct50", "d50_stocks_20", "pct200", "adv", "dec", "new_high20", "new_low20", "breakout20", "coverage_status"], "br", "pct50")
-    + h("Whole market", "% of all loaded stocks above their 20 / 50 / 200-EMA") + `<div class="card pad">${lineChart(d.market.d, [{ n: "20-EMA", c: CYAN, v: d.market.p20, w: 1.3 }, { n: "50-EMA", c: GREEN, v: d.market.p50, w: 1.4 }, { n: "200-EMA", c: PURPLE, v: d.market.p200, w: 1.3 }], { h: 260, hlines: [[50, "#555"]], fmt: (v) => num(v, 0) + "%" })}</div>`
+    + h("Whole market", "% of all loaded stocks above their 20 / 50 / 200-EMA") + `<div class="card pad">${lineChart(d.market.d, [{ n: "20-EMA", c: CYAN, v: d.market.p20, w: 1.3 }, { n: "50-EMA", c: GREEN, v: d.market.p50, w: 1.4 }, { n: "200-EMA", c: PURPLE, v: d.market.p200, w: 1.3 }], { h: 260, hlines: [[50, "#56617A"]], fmt: (v) => num(v, 0) + "%" })}</div>`
     + h("Trading activity", `traded value basis: ${d.value_basis}`) + sortTable(d, ["sector", "traded_value_cr", "rel_activity", "turnover_accel", "up_share5", "down_share5", "abs_5", "rel_20"], "act", "rel_activity")
     + '<div class="note">Activity shows how much traded and on what kind of day. It does not show who bought or sold.</div>';
 }
@@ -278,8 +278,8 @@ export function fpiRows(x, n) {                             // the classic FPI t
 }
 function fpiBars(w) {                                       // one bar per fortnight in the window, oldest on the left; scaled to the sector's own largest move
   const m = Math.max(1e-9, ...w.filter(ok).map(Math.abs)), bw = Math.max(3, Math.min(12, Math.floor(168 / w.length))), H = 28, W = bw * w.length;
-  return `<svg class="mf-fb" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#2A2A30"/>${
-    w.map((v, i) => { if (!ok(v) || !v) return ""; const h = Math.max(1, (Math.abs(v) / m) * (H / 2 - 1)); return `<rect x="${i * bw}" y="${v > 0 ? H / 2 - h : H / 2}" width="${bw - 1}" height="${h.toFixed(1)}" fill="${v > 0 ? "#2FD067" : "#FF5247"}"/>`; }).join("")}</svg>`;
+  return `<svg class="mf-fb" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#2B3444"/>${
+    w.map((v, i) => { if (!ok(v) || !v) return ""; const h = Math.max(1, (Math.abs(v) / m) * (H / 2 - 1)); return `<rect x="${i * bw}" y="${v > 0 ? H / 2 - h : H / 2}" width="${bw - 1}" height="${h.toFixed(1)}" fill="${v > 0 ? "#36C68B" : "#F0626B"}"/>`; }).join("")}</svg>`;
 }
 function viewFpi() {
   const F = S.mf, x = F.fpi;

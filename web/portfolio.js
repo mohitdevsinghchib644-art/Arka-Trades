@@ -9,10 +9,10 @@ import { loadFlow } from "./flow.js";
 
 export const VIEWS = ["Dashboard", "Swing desk", "Holdings", "Analysis", "Performance", "Risk", "Rebalance", "Income", "Tax", "Transactions", "News"];
 const NDAYS = { "24 hours": 1, "3 days": 3, "7 days": 7 };
-const QUAD_C = { Leading: "#30D158", Weakening: "#FFD60A", Lagging: "#FF453A", Improving: "#5AC8FA" };
+const QUAD_C = { Leading: "#36C68B", Weakening: "#EFC94C", Lagging: "#F0626B", Improving: "#6CB8F5" };
 const BENCH = { "NIFTY 50": "^NSEI", "NIFTY 500": "^CRSLDX", "Midcap 100": "NIFTY_MIDCAP_100.NS" };
-const PAL = ["#FF9F0A", "#5AC8FA", "#BF5AF2", "#30D158", "#FF6482", "#5E8CFF", "#FFD60A", "#64D2FF", "#AC8E68", "#FF8A5B", "#7BD88F", "#C7A6FF"];
-const GREY = "#55555C", UP = "var(--up)", DN = "var(--dn)", AMB = "var(--amber)", CY = "#5AC8FA", PU = "#BF5AF2";
+const PAL = ["#F5A524", "#6CB8F5", "#A98FF3", "#36C68B", "#FF6482", "#5E8CFF", "#EFC94C", "#64D2FF", "#AC8E68", "#FF8A5B", "#7BD88F", "#C7A6FF"];
+const GREY = "#56617A", UP = "var(--up)", DN = "var(--dn)", AMB = "var(--amber)", CY = "#6CB8F5", PU = "#A98FF3";
 export const pfDefaults = () => ({ lots: [], sells: [], plan: {}, can_sell: true, can_plan: true, can_book: true, loaded: false, err: "", view: "Dashboard", book: M.ALL, bench: "NIFTY 50", sort: "value", secF: "", find: "", funda: {}, fver: 0, fDone: 0, fTodo: 0, news: {}, nver: 0, nDays: "24 hours", nKey: "", nAt: 0, nState: "idle",
   snaps: [], settings: {}, can_snap: true, can_set: true, snapDone: {}, events: null, evState: "idle",
   hist: {}, benchData: {}, sectors: null, histState: "idle", ver: 0, hver: 0, ps: { cap: "", risk: "1", entry: "", stop: "" }, st: { mkt: "-10", sec: "", shock: "-15" }, reb: { maxStock: "15", maxSector: "30", cash: "0", redeploy: true } });
@@ -42,7 +42,7 @@ const col = (v) => `<span class="${cls(v)}">`;
 
 // ── charts ──
 function gauge(score) {
-  const L = 267, c = score >= 75 ? "#2FD067" : score >= 50 ? "#FF9F0A" : "#FF5247", lab = score >= 75 ? "Well diversified" : score >= 50 ? "Moderate" : "Concentrated";
+  const L = 267, c = score >= 75 ? "#36C68B" : score >= 50 ? "#F5A524" : "#F0626B", lab = score >= 75 ? "Well diversified" : score >= 50 ? "Moderate" : "Concentrated";
   return `<div class="gauge"><svg viewBox="0 0 200 112"><path d="M15 100A85 85 0 0 1 185 100" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="14" stroke-linecap="round"/>
     <path d="M15 100A85 85 0 0 1 185 100" fill="none" stroke="${c}" stroke-width="14" stroke-linecap="round" stroke-dasharray="${((L * score) / 100).toFixed(1)} ${L}"/></svg><b>${score}</b><span style="color:${c}">${lab}</span></div>`;
 }
@@ -171,7 +171,7 @@ export function sellProblem(x) {                            // "" when the sell 
 const waitHist = (A) => (A.histReady ? "" : '<div class="note">Loading five years of price history for your stocks. Charts, XIRR, risk and dividends fill in when it arrives.</div>');
 function growth(A, h = 230) {
   if (!A.tl) return note(A.histReady ? "The growth chart needs buys with a date, and price history." : "Loading price history…");
-  const tl = A.tl, n = tl.d.length - 1, s = [{ n: "Your holdings", c: "#FF9F0A", v: tl.value, fill: true, w: 2 }, { n: "Money put in", c: "#8E8E93", v: tl.net, dash: true }];
+  const tl = A.tl, n = tl.d.length - 1, s = [{ n: "Your holdings", c: "#F5A524", v: tl.value, fill: true, w: 2 }, { n: "Money put in", c: "#8C96A8", v: tl.net, dash: true }];
   if (tl.bench) s.push({ n: A.benchName + " with the same cash", c: CY, v: tl.bench });
   const diff = tl.bench ? tl.value[n] - tl.bench[n] : null;
   return `<div class="card pad">${lineChart(tl.d, s, { h, fmt: (v) => sh(v) })}${diff == null ? "" : `<div class="mini">Against ${esc(A.benchName)} bought and sold on the same days: <b class="${cls(diff)}">${shs(diff)}</b></div>`}</div>`;
@@ -286,7 +286,7 @@ function holdingsView(A) {
     <input data-pf="find" value="${esc(P.find)}" placeholder="Find a stock" autocomplete="off" spellcheck="false"><button class="btn sm" data-act="pfcsv" data-v="holdings">Export CSV</button></div>
     <div id="pf-hl">${holdList(A)}</div>${extrasState()}<div class="note">Tap a stock for its buys, stop-loss, target, selling and moving between books. An amber dot means fresh headlines in the last ${esc(S.pf.nDays)} (open News to read them). Sector trend is where the stock's sector stands in Money flow: leading, improving, weakening or lagging. Quality counts how many of the financial-health checks the company passes (Research → HC). “Adjusted” means split or bonus adjusted. P&amp;L excludes charges.</div>`;
 }
-const MCAP_C = { "Large cap": CY, "Mid cap": "#FF9F0A", "Small cap": PU, Unknown: GREY };
+const MCAP_C = { "Large cap": CY, "Mid cap": "#F5A524", "Small cap": PU, Unknown: GREY };
 function valuation(A) {                                      // portfolio_page._view_analysis: Valuation & quality
   const F = A.fund, cov = (t) => num(t[1], 0) + "% of value covered", n1 = (v, d, suf) => (v == null ? "—" : num(v, d) + suf);
   const rows = A.holds.map((h) => [sym(h.sym) + sub(esc(h.sector)), n1(h.pe, 1, "x"), n1(h.roe, 1, "%"), n1(h.roce, 1, "%"), n1(h.dy, 2, "%"), h.mcap == null ? "—" : "₹" + num(h.mcap, 0) + " Cr", fsHtml(h.fscore), h.weight == null ? "—" : num(h.weight, 1) + "%"]);
@@ -322,7 +322,7 @@ function performance(A) {
       kpi(esc(A.benchName) + " same period", t.bench != null ? pc(t.bench, 1) : "—", "price index"), kpi("Excess over the index", t.bench != null ? pc(t.twr - t.bench, 1) : "—", "time-weighted", t.bench != null ? tone(t.twr - t.bench) : ""),
       kpi("XIRR (money-weighted)", x != null ? pc(x * 100, 1) : "—", "your actual cash flows", x != null ? tone(x) : "")], 5) +
     `<div class="pf-2"><div>${sec("Growth of your money", "against the index bought and sold with the same cash")}${growth(A, 220)}</div>
-      <div>${sec("Time-weighted index (start = 100)", "removes the effect of when you added money")}<div class="card pad">${lineChart(tl.d, [{ n: "You", c: "#FF9F0A", v: t.idx, w: 2 }].concat(t.bIdx ? [{ n: A.benchName, c: CY, v: t.bIdx }] : []), { h: 220, fmt: (v) => num(v, 1) })}</div></div></div>` +
+      <div>${sec("Time-weighted index (start = 100)", "removes the effect of when you added money")}<div class="card pad">${lineChart(tl.d, [{ n: "You", c: "#F5A524", v: t.idx, w: 2 }].concat(t.bIdx ? [{ n: A.benchName, c: CY, v: t.bIdx }] : []), { h: 220, fmt: (v) => num(v, 1) })}</div></div></div>` +
     sec("Monthly returns", "time-weighted, %") + monthHeat(m) + (beat != null ? `<div class="note">Beat ${esc(A.benchName)} in ${beat} of ${months.length} months (partial first and current months included).</div>` : "") +
     sec("What drove your returns", "unrealised + realised + estimated dividends") + `<div class="pf-2"><div class="card pad">${hbars(show.map(([s, v]) => ({ l: esc(s), v, c: v >= 0 ? UP : DN })), (v) => shs(v))}</div>
       <div class="card pad">${hbars(Object.entries(bySec).sort((a, b) => b[1] - a[1]).map(([s, v]) => ({ l: esc(s), v, c: v >= 0 ? UP : DN })), (v) => shs(v))}</div></div>` + recorded();
@@ -331,7 +331,7 @@ function recorded() {                                         // portfolio_page.
   const P = S.pf, key = bookKey(), sn = P.snaps.filter((x) => x.book === key).sort((a, b) => (a.d < b.d ? -1 : 1));
   const head = sec("Recorded history", "a snapshot is saved each day you open this page");
   if (sn.length < 2) return head + note(`${sn.length} snapshot${sn.length === 1 ? "" : "s"} recorded so far. The curve appears from the second day you open the portfolio${P.can_snap ? "." : ". Saving needs the portfolio_snapshots table: open Portfolio in the classic app once and run the SQL it shows."}`);
-  return head + `<div class="card pad">${lineChart(sn.map((x) => x.d), [{ n: "Value", c: "#FF9F0A", v: sn.map((x) => x.val), w: 2 }, { n: "Invested (open)", c: "#8E8E93", v: sn.map((x) => x.inv), dash: true }, { n: "Realised P&L", c: PU, v: sn.map((x) => x.real) }], { h: 220, fmt: (v) => sh(v) })}</div>`;
+  return head + `<div class="card pad">${lineChart(sn.map((x) => x.d), [{ n: "Value", c: "#F5A524", v: sn.map((x) => x.val), w: 2 }, { n: "Invested (open)", c: "#8C96A8", v: sn.map((x) => x.inv), dash: true }, { n: "Realised P&L", c: PU, v: sn.map((x) => x.real) }], { h: 220, fmt: (v) => sh(v) })}</div>`;
 }
 function riskView(A) {
   const R = A.risk, holds = A.holds, tot = A.T.val || 0;
@@ -475,7 +475,7 @@ function newsView(A) {                                      // portfolio_page._v
 // ── the monthly review: a printable page built in the browser (portfolio_page._report_html) ──
 export function report() {
   const P = S.pf, A = calc(), T = A.T, cl = (v) => ((v || 0) >= 0 ? "pos" : "neg"), k = (l, v, c = "") => `<div class="k"><span class="s">${l}</span><b class="${c}">${v}</b></div>`;
-  const css = "body{font-family:Inter,Arial,sans-serif;color:#111;margin:32px;}h1{margin:0;font-size:22px}h2{font-size:14px;margin:26px 0 8px;border-bottom:2px solid #FF9F0A;padding-bottom:4px}" +
+  const css = "body{font-family:Inter,Arial,sans-serif;color:#111;margin:32px;}h1{margin:0;font-size:22px}h2{font-size:14px;margin:26px 0 8px;border-bottom:2px solid #F5A524;padding-bottom:4px}" +
     "table{border-collapse:collapse;width:100%;font-size:11px}th,td{padding:5px 6px;border-bottom:1px solid #ddd;text-align:left}td.r,th.r{text-align:right}" +
     ".k{display:inline-block;margin:0 18px 8px 0}.k b{display:block;font-size:16px}.s{color:#666;font-size:11px}.pos{color:#0a7a2f}.neg{color:#b3261e}";
   const rows = A.holds.map((h) => `<tr><td>${esc(h.sym)}</td><td>${esc(h.sector)}</td><td class="r">${q4(h.qty)}</td><td class="r">${num(h.avg)}</td><td class="r">${h.ltp == null ? "—" : num(h.ltp)}</td><td class="r">${h.value == null ? "—" : num(h.value, 0)}</td>` +

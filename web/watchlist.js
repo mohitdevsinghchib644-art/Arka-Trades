@@ -68,7 +68,7 @@ function sparkIntraday(pts, prev, w = 100, h = 28) {         // x = minutes sinc
   if (!pts || pts.length < 2) return NA;
   const vals = pts.map((p) => p[1]).concat(prev ? [prev] : []), lo = Math.min(...vals), hi = Math.max(...vals), sp = hi - lo || 1, y = (p) => h - 3 - ((p - lo) / sp) * (h - 6);
   const col = prev == null || pts[pts.length - 1][1] >= prev ? W.GREEN : W.RED;
-  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${prev ? `<line x1="0" x2="${w}" y1="${y(prev).toFixed(1)}" y2="${y(prev).toFixed(1)}" stroke="#555" stroke-dasharray="2 2" stroke-width="1"/>` : ""}<polyline points="${
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${prev ? `<line x1="0" x2="${w}" y1="${y(prev).toFixed(1)}" y2="${y(prev).toFixed(1)}" stroke="#56617A" stroke-dasharray="2 2" stroke-width="1"/>` : ""}<polyline points="${
     pts.map(([m, p]) => `${((Math.max(0, Math.min(375, m)) / 375) * w).toFixed(1)},${y(p).toFixed(1)}`).join(" ")}" fill="none" stroke="${col}" stroke-width="1.4"/></svg>`;
 }
 const word = (t) => (!t ? NA : `<span class="wl-word" style="--c:${t[1]}"${t[2] ? ` title="${esc(t[2])}"` : ""}>${esc(t[0])}</span>`);
@@ -122,7 +122,7 @@ function summaryHtml(rows, nifty) {
   const extra = [s.news ? `${s.news} in the news` : "", s.alerts ? `${s.alerts} alert${s.alerts !== 1 ? "s" : ""} hit` : ""].filter(Boolean).join(" · ");
   const mv = (lab, r) => `<div><span>${lab}</span><b>${r ? esc(r.symbol) : NA}</b><small>${r ? pcs(r.pct) : ""}</small></div>`;
   return `<div class="card kp kp4 wl-sum"><div><span>Today</span><b><span class="up">${s.adv} up</span> <span class="mu">·</span> <span class="dn">${s.dec} down</span></b>
-      <div class="wl-bb"><i style="width:${((s.adv / tot) * 100).toFixed(1)}%;background:${W.GREEN}"></i><i style="width:${(((s.n - s.adv - s.dec) / tot) * 100).toFixed(1)}%;background:#3A3A40"></i><i style="width:${((s.dec / tot) * 100).toFixed(1)}%;background:${W.RED}"></i></div></div>
+      <div class="wl-bb"><i style="width:${((s.adv / tot) * 100).toFixed(1)}%;background:${W.GREEN}"></i><i style="width:${(((s.n - s.adv - s.dec) / tot) * 100).toFixed(1)}%;background:#3A4456"></i><i style="width:${((s.dec / tot) * 100).toFixed(1)}%;background:${W.RED}"></i></div></div>
     <div><span>Your list on average</span><b>${pcs(s.avg)}</b><small>NIFTY 50 ${np != null ? pcs(np) : "—"}${extra ? " · " + extra : ""}</small></div>${mv("Best today", s.best)}${mv("Worst today", s.worst)}</div>`;
 }
 

@@ -441,12 +441,12 @@ function chartPng(sym, F, n = 60) {                          // the candidate's 
   const ema = new Array(N), sma = new Array(N).fill(NaN); let y0 = F.c[0], sum = 0; for (let i = 0; i < N; i++) { y0 = i ? (1 - 2 / 21) * y0 + (2 / 21) * F.c[i] : F.c[0]; ema[i] = y0; sum += F.c[i]; if (i >= 50) sum -= F.c[i - 50]; if (i >= 49) sma[i] = sum / 50; }
   let lo = Infinity, hi = -Infinity, vmax = 1; for (let i = a; i < N; i++) { lo = Math.min(lo, F.l[i], ema[i], isNaN(sma[i]) ? Infinity : sma[i]); hi = Math.max(hi, F.h[i], ema[i], isNaN(sma[i]) ? -Infinity : sma[i]); vmax = Math.max(vmax, F.v[i] || 0); }
   const L = 46, Rr = 10, top = 30, pb = 318, vt = 340, vb = H - 16, step = (W - L - Rr) / len, bw = step * 0.6, y = (p) => top + ((hi - p) / (hi - lo || 1)) * (pb - top), x = (i) => L + (i - a + 0.5) * step;
-  g.fillStyle = "#000"; g.fillRect(0, 0, W, H); g.strokeStyle = "#262626"; g.lineWidth = 1; g.strokeRect(L, top - 6, W - L - Rr, pb - top + 12); g.strokeRect(L, vt, W - L - Rr, vb - vt);
-  g.fillStyle = "#E8E8E8"; g.font = "13px sans-serif"; g.fillText(`${sym} · ${n} candles · EMA20 / SMA50`, L, 18); g.fillStyle = "#8A8A8A"; g.font = "10px sans-serif";
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, H); g.strokeStyle = "#262E3C"; g.lineWidth = 1; g.strokeRect(L, top - 6, W - L - Rr, pb - top + 12); g.strokeRect(L, vt, W - L - Rr, vb - vt);
+  g.fillStyle = "#E2E6EC"; g.font = "13px sans-serif"; g.fillText(`${sym} · ${n} candles · EMA20 / SMA50`, L, 18); g.fillStyle = "#8C96A8"; g.font = "10px sans-serif";
   for (let k = 0; k <= 4; k++) { const p = lo + ((hi - lo) * k) / 4; g.fillText(p.toFixed(p < 100 ? 1 : 0), 4, y(p) + 3); }
-  for (let i = a; i < N; i++) { const up = F.c[i] >= F.o[i]; g.strokeStyle = "#8A8A8A"; g.beginPath(); g.moveTo(x(i), y(F.h[i])); g.lineTo(x(i), y(F.l[i])); g.stroke(); g.fillStyle = up ? "#30D158" : "#FF453A";
+  for (let i = a; i < N; i++) { const up = F.c[i] >= F.o[i]; g.strokeStyle = "#8C96A8"; g.beginPath(); g.moveTo(x(i), y(F.h[i])); g.lineTo(x(i), y(F.l[i])); g.stroke(); g.fillStyle = up ? "#36C68B" : "#F0626B";
     g.fillRect(x(i) - bw / 2, Math.min(y(F.o[i]), y(F.c[i])), bw, Math.max(1, Math.abs(y(F.c[i]) - y(F.o[i])))); g.globalAlpha = 0.7; const vh = ((F.v[i] || 0) / vmax) * (vb - vt - 4); g.fillRect(x(i) - bw / 2, vb - vh, bw, vh); g.globalAlpha = 1; }
-  for (const [arr, col] of [[ema, "#5AC8FA"], [sma, "#FF9F0A"]]) { g.strokeStyle = col; g.lineWidth = 1.4; g.beginPath(); let st = false; for (let i = a; i < N; i++) if (!isNaN(arr[i])) { st ? g.lineTo(x(i), y(arr[i])) : g.moveTo(x(i), y(arr[i])); st = true; } g.stroke(); }
+  for (const [arr, col] of [[ema, "#6CB8F5"], [sma, "#F5A524"]]) { g.strokeStyle = col; g.lineWidth = 1.4; g.beginPath(); let st = false; for (let i = a; i < N; i++) if (!isNaN(arr[i])) { st ? g.lineTo(x(i), y(arr[i])) : g.moveTo(x(i), y(arr[i])); st = true; } g.stroke(); }
   return cv.toDataURL("image/png").split(",")[1];
 }
 async function refImage(id) { const C = S.sc; if (C.img[id] === undefined) { try { C.img[id] = (await api("/api/setups?img=" + encodeURIComponent(id))).b64 || null; } catch { C.img[id] = null; } } return C.img[id]; }

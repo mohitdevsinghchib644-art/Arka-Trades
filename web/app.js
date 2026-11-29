@@ -48,6 +48,8 @@ const TABS = [["home", "Home", '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21
   ["account", "Account", '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>', false],
   ["more", "More", '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>', true]];
 const MORE = [];                                            // every section has moved over
+// stage 40: the desktop side bar in four groups. The phone's bottom bar keeps its own order (set in the stylesheet).
+const NAVG = [["", ["home"]], ["Trade", ["signals", "portfolio", "watchlist"]], ["Markets", ["regime", "flow", "news", "brief"]], ["Research", ["research", "screener", "backtest", "arka"]], ["", ["more", "account"]]];
 
 const S = { me: null, tab: "home", q: {}, at: {}, wl: { rows: [], list: "Main", loaded: false, err: "", ...WL.wlDefaults() }, sig: null, sigErr: "", fd: DK.deskDefaults(), md: MD.modelDefaults(), sigTab: "Leaders", mkTab: "India", sort: "order",
             pf: PFV.pfDefaults(), rg: RG.rgDefaults(), qv: 0, hm: HM.homeDefaults(), mf: MF.flowDefaults(), nw: NW.newsDefaults(), sk: SK.stockDefaults(), sc: SC.scanDefaults(), bx: BX.bxDefaults(), aa: AA.aaDefaults(), br: BR.briefDefaults(), deals: null,
@@ -73,7 +75,7 @@ function spark(pts, prev, w = 68, h = 26, fill = false) {
   const y = (v) => (h - 3 - ((v - lo) / sp) * (h - 6)).toFixed(1), x = (i) => ((i / (a.length - 1)) * w).toFixed(1);
   const up = prev != null ? a[a.length - 1] >= prev : a[a.length - 1] >= a[0], col = up ? "var(--up)" : "var(--dn)";
   const line = a.map((v, i) => `${x(i)},${y(v)}`).join(" ");
-  const base = prev != null ? `<line x1="0" x2="${w}" y1="${y(prev)}" y2="${y(prev)}" stroke="#4A4A52" stroke-dasharray="2 3" stroke-width="1"/>` : "";
+  const base = prev != null ? `<line x1="0" x2="${w}" y1="${y(prev)}" y2="${y(prev)}" stroke="#4A556A" stroke-dasharray="2 3" stroke-width="1"/>` : "";
   const area = fill ? `<polygon points="0,${h} ${line} ${w},${h}" fill="${col}" opacity=".10"/>` : "";
   return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${base}${area}<polyline points="${line}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
 }
@@ -196,8 +198,8 @@ function renderShell() {
       ${AL.bell()}<button class="ib only-m" data-act="search" aria-label="Search">${icon(SEARCH_I)}</button></header>
     <div id="msearch"></div><main id="main"></main>
     <nav class="nav"><a class="brand only-d" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
-      ${TABS.map(([k, n, d, mob]) => `<a href="#/${k}" data-tab="${k}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`).join("")}
-      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 39</div></nav></div>`;
+      ${NAVG.map(([g, keys]) => (g ? `<div class="navg">${g}</div>` : "") + keys.map((k) => { const [, n, d, mob] = TABS.find((t) => t[0] === k); return `<a href="#/${k}" data-tab="${k}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`; }).join("")).join("")}
+      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 40</div></nav></div>`;
 }
 function paint() {
   const main = $("#main"); if (!main || !S.me) return;
@@ -442,7 +444,7 @@ document.addEventListener("click", async (e) => {
     if (act === "range") { S.sheet.range = a.dataset.v; return paintSheet(); }
     if (act === "list") { S.wl.list = a.dataset.v; S.wl.flt = "All"; S.wl.q = ""; S.wl.addMsg = ""; S.wl.sel = {}; paint(); refresh(); return WL.load(); }
     if (act && act.startsWith("fd")) return DK.act(act, a);
-    if (act && /^md(list|per|chart|side|live|lsort|lall|setsave|ck|ckre|lim|fe|fx|fall|fclear)$/.test(act)) return MD.act(act, a);
+    if (act && /^md(list|per|chart|side|live|lsort|lall|setsave|ck|ckre|lim|fe|fx|fall|fclear|ek)$/.test(act)) return MD.act(act, a);
     if (act && act.startsWith("sc")) return SC.act(act, a);
     if (act && act.startsWith("bx")) return BX.act(act, a);
     if (act && act.startsWith("aa")) return AA.act(act, a);
