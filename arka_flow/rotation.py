@@ -1,6 +1,19 @@
 """
 arka_flow.rotation - where to be, and when. Pure pandas / numpy, no Streamlit.
 
+VERSION 2 (stage 41, 29 Nov 2026): THE RANKING IS NOW CLOSENESS TO THE 52-WEEK HIGH, AND THE TWO FILTERS ARE OFF BY DEFAULT.
+  Tested on 15 years of NSE prices (2012-2026, the 500 most traded shares each day, 58 Arka groups, 0.30% round-trip cost), 1,008 settings:
+  * sector index / its highest close of the last 252 sessions, top 8 sectors, reviewed every 21 sessions, no filters:
+    +8.0 points a year over the equal-weight market in 2012-20 and +5.9 in 2021-26, ahead in 14 of 15 calendar years,
+    deepest fall -44.9% / -21.3% against the market's -50.4% / -23.9%.
+  * the v1 blend below with its trend and regime filters: +1.4 and +1.8 points a year, ahead in 7 of 15 years.
+  * the 200-session trend filter and the half-cash regime rule each cost about 3 points a year and barely reduced falls; in 2020 the
+    regime rule sat out the rebound (-24 points against the market that year).
+  Evidence: George & Hwang (2004), The 52-Week High and Momentum Investing; Hong, Jordan & Liu (2015), Industry information and the
+  52-week high effect (an industry-level version works better than the stock-level one). Not proven forward: counting all settings
+  tried, the deflated Sharpe is 84%, under the 90% bar set before the test. The v1 blend is kept as score_v8, for comparison.
+  The five v1 components are still computed and shown as context; they do not move the ranking.
+
 WHY THIS EXISTS
   The state machine (state.py) describes each sector. It does not answer the question a portfolio has to answer every
   few weeks: "which few sectors should my money be in now, and when do I move?". This module answers it the way
@@ -61,9 +74,14 @@ import math
 import numpy as np
 import pandas as pd
 
-ROT_VERSION = "1.0.0"
-WEIGHTS = {"momentum": 0.35, "rotation": 0.20, "breadth": 0.20, "consistency": 0.15, "activity": 0.10}
-FACTOR_LABEL = {"momentum": "Relative momentum (risk-adjusted)", "rotation": "Rotation speed (RS-Momentum)",
+ROT_VERSION = "2.0.0"
+WEIGHTS_V8 = {"momentum": 0.35, "rotation": 0.20, "breadth": 0.20, "consistency": 0.15, "activity": 0.10}      # the v1 blend, kept as score_v8
+WEIGHTS = {"high52": 1.0}                                                                                      # v2: the ranking
+CONTEXT = list(WEIGHTS_V8)                                                                                     # shown, not in the ranking
+COMPONENTS = ["high52", *CONTEXT]
+HIGH_WIN = 252
+USE_TREND = False                   # v2: the 200-session filter is off (it cost ~3 points a year in the 15-year test)
+FACTOR_LABEL = {"high52": "Closeness to the 52-week high", "momentum": "Relative momentum (risk-adjusted)", "rotation": "Rotation speed (RS-Momentum)",
                 "breadth": "Breadth (participation)", "consistency": "Trend consistency", "activity": "Up-day turnover"}
 MOM_H = {63: 0.25, 126: 0.40, 252: 0.35}
 VOL_WIN, VOL_MIN = 252, 120
@@ -153,9 +171,18 @@ def factors(H: dict) -> dict:
     comps = {"momentum": momentum, "rotation": rotation, "breadth": breadth, "consistency": consistency, "activity": activity}
     for k, v in comps.items():
         F[k] = v
-    score, used = blend(comps, WEIGHTS)
-    score = score.where(momentum.notna())                    # no score without the main component
-    F["score"], F["n_parts"] = score, used.where(momentum.notna())
+    v8, used = blend(comps, WEIGHTS_V8)
+    F["score_v8"] = v8.where(momentum.notna())               # the v1 score, for comparison only
+    hi = L.rolling(HIGH_WIN, min_periods=int(HIGH_WIN * 0.8)).max()
+    near = L / hi                                            # 1.00 = at its 52-week high
+    F["high52_raw"] = (near - 1) * 100                       # % below the 52-week high
+    F["high52"] = zscore(near)
+    score = F["high52"]
+    F["score"], F["n_parts"] = score, used.where(score.notna())
+    e20 = L.ewm(span=20, adjust=False, min_periods=20).mean()
+    F["dist20"] = (L / e20 - 1) * 100                        # short-term trend (20-EMA), shown, not used to rank
+    if H.get("pct20") is not None:
+        F["pct20"] = H["pct20"]
     F["rank_pct"] = score.rank(axis=1, pct=True) * 100
     F["rank"] = score.rank(axis=1, ascending=False, method="first")
     sma = L.rolling(TREND_SMA, min_periods=int(TREND_SMA * 0.75)).mean()
@@ -208,7 +235,7 @@ def select(score_row: pd.Series, trend_row: pd.Series, held: list, n: int, buffe
     slots = n if slots is None else slots
     s = score_row.dropna().sort_values(ascending=False)
     rank = pd.Series(np.arange(1, len(s) + 1), index=s.index)
-    ok = lambda x: not (x in trend_row.index and trend_row[x] == 0)
+    ok = (lambda x: True) if not USE_TREND else (lambda x: not (x in trend_row.index and trend_row[x] == 0))
     keep = [x for x in held if x in rank.index and rank[x] <= n + buffer and ok(x)]
     keep = sorted(keep, key=lambda x: rank[x])[:slots]
     for x in s.index:
@@ -248,7 +275,7 @@ def _metrics(r: pd.Series, bench: pd.Series | None = None) -> dict:
 
 def run_portfolio(H: dict, F: dict, reg: pd.DataFrame | None = None, n: int = 5, every: int = 21, buffer: int | None = None,
                   cost_pct: float = 0.30, lag: int = 1, use_regime: bool = True, score_key: str = "score",
-                  use_trend: bool = True, start=None, end=None) -> dict:
+                  use_trend: bool | None = None, start=None, end=None) -> dict:
     """Walk-forward model portfolio.
     Every `every` sessions the selection is made at the close with data up to that close, traded at the close `lag` sessions
     later, and held (equal weight per slot, unfilled slots in cash at 0%) until the next change.
@@ -258,6 +285,8 @@ def run_portfolio(H: dict, F: dict, reg: pd.DataFrame | None = None, n: int = 5,
     ret = L.pct_change()
     bret = H["bench"].pct_change()
     S = F[score_key]
+    use_trend = USE_TREND if use_trend is None else use_trend
+    global_trend = globals()["USE_TREND"]
     trend = F["trend_ok"] if use_trend else pd.DataFrame(1.0, index=L.index, columns=L.columns)
     idx = L.index
     valid = S.notna().sum(axis=1) >= max(MIN_CROSS, n + 1)
@@ -281,7 +310,11 @@ def run_portfolio(H: dict, F: dict, reg: pd.DataFrame | None = None, n: int = 5,
         if use_regime and reg is not None and t in reg.index:
             rg = reg.at[t, "regime"]
             slots = max(1, int(round(n * REGIME_SLOTS.get(rg, 1.0))))
-        new = select(S.iloc[p], trend.iloc[p], held, n, buffer, slots)
+        globals()["USE_TREND"] = bool(use_trend)
+        try:
+            new = select(S.iloc[p], trend.iloc[p], held, n, buffer, slots)
+        finally:
+            globals()["USE_TREND"] = global_trend
         w = pd.Series(0.0, index=L.columns)
         if new:
             w[new] = 1.0 / n
@@ -337,7 +370,7 @@ def score_test(H: dict, F: dict, h: int = 21, every: int | None = None, keys=Non
     """IC and quintile spread for the score and each component, on non-overlapping review dates."""
     every = every or h
     fwd = forward_excess(H, h)
-    keys = keys or ["score", "momentum", "rotation", "breadth", "consistency", "activity", "momentum_only"]
+    keys = keys or ["score", "score_v8", "momentum", "rotation", "breadth", "consistency", "activity", "momentum_only"]
     S = F["score"]
     ok = S.notna().sum(axis=1) >= MIN_CROSS
     if start is not None:
@@ -390,7 +423,8 @@ def snapshot(H: dict, F: dict, reg: pd.DataFrame | None, pf: dict | None, n: int
         g = lambda k, lag=0: F[k][s].iloc[-1 - lag] if len(F[k]) > lag else np.nan
         q_now, q_prev = F["quadrant"][s].iloc[-1], (F["quadrant"][s].iloc[-11] if len(F["quadrant"]) > 10 else "")
         rows.append({"sector": s, "score": g("score"), "rank": g("rank"), "rank_20_ago": lag20.get(s, np.nan), "rank_pct": g("rank_pct"),
-                     **{k: g(k) for k in WEIGHTS}, "n_parts": g("n_parts"), "rs_ratio": g("rs_ratio"), "rs_mom": g("rs_mom"),
+                     **{k: g(k) for k in COMPONENTS}, "n_parts": g("n_parts"), "score_v8": g("score_v8"), "high52_raw": g("high52_raw"), "dist20": g("dist20"),
+                     "pct20": g("pct20") if "pct20" in F else np.nan, "rs_ratio": g("rs_ratio"), "rs_mom": g("rs_mom"),
                      "quadrant": q_now, "quadrant_10_ago": q_prev, "trend_ok": g("trend_ok"), "dist_trend": g("dist_trend"),
                      "rel_63": (g("ratio") / g("ratio", 63) - 1) * 100 if len(F["ratio"]) > 63 else np.nan,
                      "rel_126": (g("ratio") / g("ratio", 126) - 1) * 100 if len(F["ratio"]) > 126 else np.nan,
@@ -421,7 +455,8 @@ def explain(row: pd.Series, n_sectors: int, bench: str, regime_label: str | None
     if pd.notna(row["rank"]):
         rc = row.get("rank_change_20")
         move = "" if pd.isna(rc) else (f", up {int(rc)} places in 20 sessions" if rc > 0 else f", down {int(-rc)} places in 20 sessions" if rc < 0 else ", unchanged in 20 sessions")
-        out.append(f"Ranked {int(row['rank'])} of {n_sectors} by rotation score{move}.")
+        hr = row.get("high52_raw")
+        out.append(f"Ranked {int(row['rank'])} of {n_sectors} by closeness to its 52-week high{move}" + (f": {abs(float(hr)):.1f}% below it." if hr is not None and pd.notna(hr) and hr < -0.05 else ": at its 52-week high." if hr is not None and pd.notna(hr) else "."))
     out.append(f"Relative to {bench}: {f(row['rel_21'])}% over 1 month, {f(row['rel_63'])}% over 3 months, {f(row['rel_126'])}% over 6 months "
                f"(momentum z {f(row['momentum'], '+.2f')}).")
     if pd.notna(row["rs_ratio"]):
@@ -430,18 +465,20 @@ def explain(row: pd.Series, n_sectors: int, bench: str, regime_label: str | None
         turn = f", moved from {prev} 10 sessions ago" if prev and prev != q else ""
         out.append(f"Rotation map: {q} (RS-Ratio {f(row['rs_ratio'], '.1f')}, RS-Momentum {f(row['rs_mom'], '.1f')}){turn}.")
     if pd.notna(row.get("pct50")):
-        out.append(f"Breadth: {f(row['pct50'], '.0f')}% of members above their 50-EMA, {f(row['d50'], '+.0f')} points in 20 sessions.")
+        p20 = row.get("pct20")
+        out.append(f"Breadth: " + (f"{f(p20, '.0f')}% of members above their 20-EMA (short term), " if p20 is not None and pd.notna(p20) else "")
+                   + f"{f(row['pct50'], '.0f')}% above their 50-EMA, {f(row['d50'], '+.0f')} points in 20 sessions.")
     else:
         out.append("Breadth: NOT AVAILABLE for this sector (no member list), so the score uses the other components.")
     if pd.notna(row.get("consistency_raw")):
         out.append(f"Consistency: up days minus down days vs {bench} over 6 months = {f(row['consistency_raw'], '+.0f')} points.")
-    tr = row.get("trend_ok")
-    out.append("Trend filter: " + ("PASS, level above its 200-session average" if tr == 1 else
-                                   "FAIL, level below its 200-session average: no slot even if the rank is high" if tr == 0 else "not enough history")
-               + (f" ({f(row['dist_trend'])}%)." if pd.notna(row.get("dist_trend")) else "."))
+    tr, d20 = row.get("trend_ok"), row.get("dist20")
+    short = "" if d20 is None or pd.isna(d20) else f"Short term: {'above' if d20 > 0 else 'below'} its 20-EMA ({f(d20)}%). "
+    out.append(short + "Long term: " + ("above its 200-session average" if tr == 1 else "below its 200-session average" if tr == 0 else "not enough history")
+               + (f" ({f(row['dist_trend'])}%)" if pd.notna(row.get("dist_trend")) else "") + ". Shown for context; neither is a filter.")
     act = row.get("action") or ""
     if act:
-        why = {"Rotate in": "it is in the top slots today and was not held", "Rotate out": "it fell below the rank buffer or failed the trend filter",
-               "Hold": "it is still inside the rank buffer and above trend", "Watch: improving": "it is in the Improving quadrant and climbed the ranking, but is not in the top slots yet"}[act]
+        why = {"Rotate in": "it is in the top slots today and was not held", "Rotate out": "it fell below the rank buffer",
+               "Hold": "it is still inside the rank buffer", "Watch: improving": "it is in the Improving quadrant and climbed the ranking, but is not in the top slots yet"}[act]
         out.append(f"Model: {act.upper()}, because {why}" + (f" (market regime: {regime_label})." if regime_label else "."))
     return out
