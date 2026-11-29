@@ -223,16 +223,16 @@ def run_flow(out: Path, E=None, fpi_n: int = 48, choice=FLOW_DEFAULT, tag: str =
         source = E.get("_source", "test")
     H, F, reg, q, tbl = E["H"], E["F"], E["reg"], E["q"], E["table"]
     n_sec = len(H["sectors"])
-    d_n = 5 if n_sec >= 30 else 4 if n_sec >= 15 else 3
+    d_n = 8 if n_sec >= 30 else 5 if n_sec >= 15 else 3              # stage 41: top 8 of ~50 groups (the tested setting)
     rg_row = reg.iloc[-1]
     rg = rg_row["regime"]
     # one snapshot for the model-independent columns (rank, score, components, rotation map, trend, returns vs benchmark)
     base_snap = rot.snapshot(H, F, reg, None, d_n)
-    cols = ["sector", "score", "rank", "rank_20_ago", "rank_change_20", "rank_pct", *rot.WEIGHTS, "n_parts", "rs_ratio", "rs_mom", "quadrant", "quadrant_10_ago",
+    cols = ["sector", "score", "rank", "rank_20_ago", "rank_change_20", "rank_pct", *getattr(rot, "COMPONENTS", rot.WEIGHTS), "score_v8", "high52_raw", "dist20", "pct20", "n_parts", "rs_ratio", "rs_mom", "quadrant", "quadrant_10_ago",
             "trend_ok", "dist_trend", "rel_21", "rel_63", "rel_126", "pct50", "d50", "consistency_raw", "vol"]
     sectors = []
     for r in base_snap.to_dict("records"):
-        row = {k: (r[k] if isinstance(r[k], str) else _num(r[k], 4)) for k in cols}
+        row = {k: (r[k] if isinstance(r[k], str) else _num(r[k], 4)) for k in cols if k in r}
         r2 = dict(r, action="")
         row["why"] = rot.explain(pd.Series(r2), n_sec, H["bench_name"], rg)
         row["contrib"] = {k: _num(v, 4) for k, v in rot.contributions(pd.Series(r)).items()}
@@ -262,11 +262,11 @@ def run_flow(out: Path, E=None, fpi_n: int = 48, choice=FLOW_DEFAULT, tag: str =
     table = [{k: (r[k] if isinstance(r.get(k), str) else _num(r.get(k), 4)) for k in tcols if k in r} for r in tbl.to_dict("records")]
     stale_by = val.stale_sessions(H["asof"], q["session"]["last_complete_session"])
     page = {"v": 1, "built": datetime.now(qd.IST).isoformat(timespec="minutes"), "asof": str(H["asof"])[:10], "bench": H["bench_name"], "kind": kind, "period": period,
-            "min_turn": min_turn, "cost": FLOW_COST, "n_sectors": n_sec, "default": {"n": d_n, "every": 21, "regime": True}, "options": {"n": FLOW_N, "every": FLOW_EVERY},
+            "min_turn": min_turn, "cost": FLOW_COST, "n_sectors": n_sec, "default": {"n": d_n, "every": 21, "regime": False}, "rot_v": 2, "options": {"n": FLOW_N, "every": FLOW_EVERY},
             "regime": {"label": rg, "bench_vs_sma": _num((rg_row["bench"] / rg_row["sma200"] - 1) * 100 if pd.notna(rg_row["sma200"]) else np.nan),
                        "above": None if pd.isna(rg_row["above_sma200"]) else int(rg_row["above_sma200"]), "breadth200": _num(rg_row["breadth200"]),
                        "vol20": _num(rg_row["vol20"]), "vol_pct": _num(rg_row["vol_pct"]), "drawdown": _num(rg_row["drawdown"]), "slots_share": rot.REGIME_SLOTS},
-            "weights": rot.WEIGHTS, "labels": rot.FACTOR_LABEL, "sectors": sectors, "models": models, "ic": ic, "rrg": rrg, "table": table,
+            "weights": rot.WEIGHTS, "context": getattr(rot, "CONTEXT", []), "labels": rot.FACTOR_LABEL, "sectors": sectors, "models": models, "ic": ic, "rrg": rrg, "table": table,
             "market": {"d": [_day(x) for x in mk.index], **{k: _ser(mk[k], 1) for k in mk.columns}}, "value_basis": H.get("value_basis", ""),
             "quality": {"source": q["source"], "adjusted": q["adjusted"], "period": q["period"], "loaded_at": str(q["loaded_at"]), "universe": source,
                         "requested": q["requested"], "loaded": q["loaded"], "used": q["used"], "last_complete": q["session"]["last_complete_session"],
@@ -276,10 +276,18 @@ def run_flow(out: Path, E=None, fpi_n: int = 48, choice=FLOW_DEFAULT, tag: str =
                         "jumps": [{k: (v if isinstance(v, str) else _num(v, 2) if isinstance(v, (int, float, np.floating, np.integer)) else str(v)) for k, v in j.items()} for j in q["jumps"][:200]],
                         "min_coverage": MIN_SECTOR_COVERAGE, "rot_version": rot.ROT_VERSION, "model_version": MODEL_VERSION},
             "states_doc": rstate.__doc__ or "", "rules_doc": rot.__doc__ or ""}
+    # stage 41: the v1 model as it ran before (blend score, top 5, monthly, trend and regime filters), for the side-by-side on Does it work?
+    try:
+        v1 = rot.run_portfolio(H, F, reg, n=5, every=21, cost_pct=FLOW_COST, use_regime=True, use_trend=True, score_key="score_v8")
+        page["v1"] = _pf_json(v1) if v1.get("ok") else {"ok": False}
+    except Exception as exc:
+        page["v1"] = {"ok": False, "why": str(exc)}
     # sector view: one year of history and the member table for every sector (loaded only when that view opens)
     L, b, T = H["levels"], H["bench"], F["trend_sma"]
     d252 = L.index[-252:]
     det = {}
+    d2y = L.index[-504:]                                         # stage 41: two years of each sector index with its 20, 50 and 200-session EMAs (computed on the full history)
+    E20, E50, E200 = (L.ewm(span=k, adjust=False, min_periods=k).mean() for k in (20, 50, 200))
     for s in L.columns:
         lv = pd.DataFrame({"s": L[s], "b": b, "t": T[s]}).loc[d252]
         s0, b0 = lv["s"].dropna().iloc[0] if lv["s"].notna().any() else np.nan, lv["b"].iloc[0]
@@ -290,8 +298,10 @@ def run_flow(out: Path, E=None, fpi_n: int = 48, choice=FLOW_DEFAULT, tag: str =
                   "rr": _ser(F["rs_ratio"][s].iloc[-180:], 3), "rm": _ser(F["rs_mom"][s].iloc[-180:], 3),
                   "p20": _ser(H["pct20"][s].iloc[-250:], 1) if s in H["pct20"] else [], "p50": _ser(H["pct50"][s].iloc[-250:], 1) if s in H["pct50"] else [],
                   "p200": _ser(H["pct200"][s].iloc[-250:], 1) if s in H["pct200"] else [], "n_members": len(mem),
+                  "ix": _ser(L[s].reindex(d2y) / (L[s].reindex(d2y).dropna().iloc[0] if L[s].reindex(d2y).notna().any() else np.nan) * 100, 2),
+                  **{k: _ser(E[s].reindex(d2y) / (L[s].reindex(d2y).dropna().iloc[0] if L[s].reindex(d2y).notna().any() else np.nan) * 100, 2) for k, E in (("e20", E20), ("e50", E50), ("e200", E200))},
                   "stocks": [{k: (r.get(k) if isinstance(r.get(k), (str, bool)) or r.get(k) is None else _num(r.get(k), 2)) for k in keep} for r in stk.to_dict("records")]}
-    sect = {"d252": [_day(x) for x in d252], "d180": [_day(x) for x in F["rs_ratio"].index[-180:]], "d250": [_day(x) for x in H["pct50"].index[-250:]], "s": det}
+    sect = {"d252": [_day(x) for x in d252], "d2y": [_day(x) for x in d2y], "d180": [_day(x) for x in F["rs_ratio"].index[-180:]], "d250": [_day(x) for x in H["pct50"].index[-250:]], "s": det}
     page["choice"] = {"kind": kind, "bench": bench, "period": period, "min_turn": min_turn, "key": flow_key(kind, bench, period, min_turn)}
     (out / f"flow{tag}.json").write_text(json.dumps(page, separators=(",", ":"), allow_nan=False, default=str))
     (out / f"flow_sectors{tag}.json").write_text(json.dumps(sect, separators=(",", ":"), allow_nan=False, default=str))
@@ -318,7 +328,7 @@ def run_flow(out: Path, E=None, fpi_n: int = 48, choice=FLOW_DEFAULT, tag: str =
     meta = out / "meta.json"
     m = json.loads(meta.read_text()) if meta.exists() else {}
     m["flow"] = {"built": page["built"], "asof": page["asof"], "files": written,
-                 "top": [{"sector": x, "action": a} for a in ("Rotate in", "Hold") for x in models[f"{d_n}|21|1"]["actions"].get(a, [])][:8],
+                 "top": [{"sector": x, "action": a} for a in ("Rotate in", "Hold") for x in models[f"{d_n}|21|0"]["actions"].get(a, [])][:8],
                  "regime": rg}
     meta.write_text(json.dumps(m, indent=1))
     return written
