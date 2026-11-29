@@ -462,6 +462,7 @@ document.addEventListener("click", async (e) => {
     if (act === "mfview") { S.mf.view = a.dataset.v; window.scrollTo(0, 0); return paint(); }
     if (act === "mfsec") { e.preventDefault(); S.mf.pick = a.dataset.v; S.mf.view = "Sector"; window.scrollTo(0, 0); return paint(); }
     if (act.startsWith("mfdata-")) return MF.setData(act.slice(7), a.dataset.v);
+    if (act === "mfixr") { S.mf.ixr = a.dataset.v; return paint(); }
     if (act.startsWith("mfset-")) { const k = act.slice(6); S.mf[k] = k === "regime" ? a.dataset.v === "1" : +a.dataset.v; return paint(); }
     if (act === "mfshow") { S.mf.show = a.dataset.v; return paint(); }
     if (act === "mftail") { S.mf.tail = +a.dataset.v; return paint(); }

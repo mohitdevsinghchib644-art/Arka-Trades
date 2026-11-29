@@ -18,15 +18,16 @@ const STATE_HELP = { "EARLY IMPROVEMENT": "Behind over 60 sessions; relative str
   LEADERSHIP: "Ahead over 60 sessions, above its 50-EMA.", "MATURE LEADERSHIP": "Still leading, but extended or slowing.", RECOVERY: "Price trend damaged; relative strength stabilising.",
   DETERIORATION: "Relative strength falling, confirmed by breadth or price." };
 const REG_TXT = { "Risk-on": "Benchmark above its 200-session average and most stocks above theirs. All model slots are filled.",
-  Neutral: "Mixed: benchmark and market breadth disagree. All slots are filled, trend filter still applies.",
+  Neutral: "Mixed: benchmark and market breadth disagree. All slots are filled.",
   "Risk-off": "Benchmark below its 200-session average and fewer than 40% of stocks above theirs. Half the slots stay in cash.",
   Stress: "Benchmark 10%+ below its 1-year high with volatility in the top 20% of the year: the 'panic' state where momentum strategies historically lose most (Daniel & Moskowitz). Half the slots stay in cash.",
   Unknown: "Not enough history to judge the market trend yet." };
-const ACT_WHY = { "Rotate in": "it is in the top slots today and was not held", "Rotate out": "it fell below the rank buffer or failed the trend filter",
-  Hold: "it is still inside the rank buffer and above trend", "Watch: improving": "it is in the Improving quadrant and climbed the ranking, but is not in the top slots yet" };
-const IC_MEANING = { score: "the full rotation score", momentum: "risk-adjusted relative momentum", rotation: "RS-Momentum (rotation speed)", breadth: "breadth level and change",
+const ACT_WHY = { "Rotate in": "it is in the top slots today and was not held", "Rotate out": "it fell below the rank buffer",
+  Hold: "it is still inside the rank buffer", "Watch: improving": "it is in the Improving quadrant and climbed the ranking, but is not in the top slots yet" };
+const IC_MEANING = { score: "the ranking the model uses", high52: "sector index ÷ its highest close of the last year", score_v8: "the previous model's five-part blend (v1)", momentum: "risk-adjusted relative momentum", rotation: "RS-Momentum (rotation speed)", breadth: "breadth level and change",
   consistency: "steady vs jumpy relative gains", activity: "up-day turnover share", momentum_only: "baseline: plain 6-month relative return" };
-const SOURCES = [["Moskowitz & Grinblatt (1999), Do Industries Explain Momentum?, Journal of Finance", "https://doi.org/10.1111/0022-1082.00146"],
+const SOURCES = [["George & Hwang (2004), The 52-Week High and Momentum Investing, Journal of Finance", "https://doi.org/10.1111/j.1540-6261.2004.00695.x"],
+  ["Hong, Jordan & Liu (2015), Industry information and the 52-week high effect, Pacific-Basin Finance Journal", "https://ideas.repec.org/a/eee/pacfin/v32y2015icp111-130.html"],["Moskowitz & Grinblatt (1999), Do Industries Explain Momentum?, Journal of Finance", "https://doi.org/10.1111/0022-1082.00146"],
   ["NSE Indices, Nifty200 Momentum 30: Normalised Momentum Score (6 and 12-month return / volatility)", "https://niftyindices.com/indices/equity/strategy-indices/nifty200-momentum-30"],
   ["de Kempenaer, Relative Rotation Graphs (JdK RS-Ratio / RS-Momentum; Bloomberg RRG <GO>)", "https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-types/relative-rotation-graphs-rrg-charts"],
   ["Da, Gurun & Warachka (2014), Frog in the Pan: Continuous Information and Momentum, Review of Financial Studies", "https://doi.org/10.1093/rfs/hhu003"],
@@ -34,7 +35,7 @@ const SOURCES = [["Moskowitz & Grinblatt (1999), Do Industries Explain Momentum?
   ["Moskowitz, Ooi & Pedersen (2012), Time Series Momentum, Journal of Financial Economics", "https://www.aqr.com/Insights/Datasets/Time-Series-Momentum-Original-Paper-Data"],
   ["Daniel & Moskowitz (2016), Momentum Crashes, Journal of Financial Economics", "https://www.nber.org/papers/w20439"]];
 export const VIEWS = ["Where to be", "Rotation map", "Sector", "Does it work?", "Breadth & activity", "Rule states", "FPI flows", "Method & data"];
-export const flowDefaults = () => ({ view: "Where to be", d: null, err: "", sec: null, secErr: "", fpi: null, fpiErr: "", n: null, every: 21, regime: true, pick: null, show: "top", tail: 10, fpiN: 24, sort: {},
+export const flowDefaults = () => ({ view: "Where to be", d: null, err: "", sec: null, secErr: "", fpi: null, fpiErr: "", n: null, every: 21, regime: null, pick: null, ixr: "1Y", show: "top", tail: 10, fpiN: 24, sort: {},
   key: "", cost: null, idx: null, byKey: {}, secByKey: {}, mods: {}, modErr: "" });
 
 export async function loadFlow(what = "main") {
@@ -64,6 +65,8 @@ export async function loadFlow(what = "main") {
 const ok = (v) => v != null && isFinite(v);
 const f = (v, d = 1, sign = true, suf = "") => (!ok(v) ? "n/a" : (sign && v > 0 ? "+" : v < 0 ? "−" : "") + num(Math.abs(v), d) + suf);
 const pc = (v, d = 1, suf = "%") => (!ok(v) ? '<span class="mu">n/a</span>' : `<span class="${v > 0 ? "up" : v < 0 ? "dn" : ""}">${f(v, d, true, suf)}</span>`);
+const V2 = (d) => !!(d && d.weights && d.weights.high52 != null);      // stage 41 files: ranking = closeness to the 52-week high, filters off by default
+const hiTxt = (v) => (!ok(v) ? "n/a" : v > -0.05 ? "at its 52-week high" : `${num(Math.abs(v), 1)}% below its 52-week high`);
 const pill = (t, c) => `<span class="mf-pill" style="--c:${c}">${esc(t)}</span>`;
 const bar = (v) => { if (!ok(v)) return '<span class="mu">n/a</span>'; const w = Math.max(0, Math.min(100, v)), c = w >= 70 ? GREEN : w >= 55 ? "#8AD66B" : w >= 40 ? AMBER : RED;
   return `<span class="mf-bar" style="--w:${w.toFixed(0)}%;--c:${c}"><i></i>${num(v, 0)}</span>`; };
@@ -79,8 +82,9 @@ function modelsOf(d) {                                       // the model grid a
   const k = (F.key || (F.idx && F.idx.default)) + "@" + c; if (!F.mods[k]) loadFlow("models"); return F.mods[k] || null;
 }
 function model(d) {                                          // the model portfolio for the chosen settings
-  const F = S.mf, n = F.n || d.default.n, ms = modelsOf(d) || {};
-  return { n, every: F.every, regime: F.regime, cost: costOf(d), m: ms[`${n}|${F.every}|${F.regime ? 1 : 0}`], other: ms[`${n}|${F.every}|${F.regime ? 0 : 1}`] };
+  const F = S.mf, n = F.n || d.default.n, ms = modelsOf(d) || {}, reg = F.regime == null ? d.default.regime !== false : F.regime;
+  F.regime = F.regime == null ? null : F.regime;
+  return { n, every: F.every, regime: reg, cost: costOf(d), m: ms[`${n}|${F.every}|${reg ? 1 : 0}`], other: ms[`${n}|${F.every}|${reg ? 0 : 1}`] };
 }
 // ── data choices (money_flow.render_money_flow: Sectors, Compare against, History, Min value / day): each is built nightly as its own files ──
 const KIND_HELP = { "Arka groups": "Arka's ~50 rotation groups (sector_map.py), equal-weight baskets of today's members. Breadth available for every group.",
@@ -131,21 +135,22 @@ function settings(d, M) {
     <div class="mf-row"><span>Round-trip cost</span>${seg("mfset-cost", costs.map((x) => [x, num(x, 2) + "%" + (Math.abs(x - d.cost) < 1e-9 ? " (default)" : "")]), M.cost)}</div>
     <div class="mf-row"><span>Sectors to hold</span>${seg("mfset-n", d.options.n.map((x) => [x, x]), M.n)}</div>
     <div class="mf-row"><span>Review every</span>${seg("mfset-every", d.options.every.map((x) => [x, x + " sessions" + (x === 21 ? " (monthly)" : x === 10 ? " (fortnightly)" : "")]), F.every)}</div>
-    <div class="mf-row"><span>Regime filter</span>${seg("mfset-regime", [[1, "On"], [0, "Off"]], F.regime ? 1 : 0)}</div>
+    <div class="mf-row"><span>Regime filter</span>${seg("mfset-regime", [[1, "On"], [0, "Off" + (V2(d) ? " (default)" : "")]], M.regime ? 1 : 0)}</div>
     <div class="note" style="padding:6px 0 0">Defaults: review monthly (the holding period used in the industry-momentum research) and hold roughly the top tenth of sectors. Changing a setting changes both the model and its test on Does it work?. Round-trip cost is brokerage + STT + stamp + slippage, both sides: check your contract notes.</div></div></details>`;
 }
 function card(r, bench) {
-  const why = `Relative to ${esc(bench)}: ${pc(r.rel_63)} in 3 months, ${pc(r.rel_126)} in 6. ` + (ok(r.pct50) ? `${f(r.pct50, 0, false)}% of members above 50-EMA (${f(r.d50, 0)} pts in 20 sessions).` : "");
+  const why = (ok(r.high52_raw) ? `${hiTxt(r.high52_raw).replace(/^./, (c) => c.toUpperCase())}. ` : "") + `Relative to ${esc(bench)}: ${pc(r.rel_63)} in 3 months, ${pc(r.rel_126)} in 6. ` + (ok(r.pct20) ? `${f(r.pct20, 0, false)}% of members above 20-EMA, ` : "") + (ok(r.pct50) ? `${f(r.pct50, 0, false)}% above 50-EMA.` : "");
   const rc = r.rank_change_20, move = !ok(rc) || rc === 0 ? "" : rc > 0 ? ` · up ${rc}` : ` · down ${-rc}`;
   return `<button class="mf-card${r.held ? " held" : ""}" data-act="mfsec" data-v="${esc(r.sector)}"><div class="mf-top"><div><div class="nm">${esc(r.sector)}</div><div class="rk">Rank ${r.rank}${move} in 20 sessions</div></div><div class="sc">${num(r.rank_pct, 0)}<small>score</small></div></div>
-    <div class="why">${why}</div><div class="chips">${pill(r.action || "—", ACT_C[r.action] || T3)}${pill(r.quadrant || "n/a", QUAD_C[r.quadrant] || T3)}${pill(r.trend_ok === 1 ? "Trend pass" : r.trend_ok === 0 ? "Trend fail" : "Trend n/a", r.trend_ok === 1 ? GREEN : r.trend_ok === 0 ? RED : T3)}</div></button>`;
+    <div class="why">${why}</div><div class="chips">${pill(r.action || "—", ACT_C[r.action] || T3)}${pill(r.quadrant || "n/a", QUAD_C[r.quadrant] || T3)}${ok(r.dist20) ? pill(r.dist20 > 0 ? "Above 20-EMA" : "Below 20-EMA", r.dist20 > 0 ? GREEN : RED) : pill(r.trend_ok === 1 ? "Trend pass" : r.trend_ok === 0 ? "Trend fail" : "Trend n/a", r.trend_ok === 1 ? GREEN : r.trend_ok === 0 ? RED : T3)}</div></button>`;
 }
 function rankTable(snap) {
-  return tbl([["#", 1], ["Sector"], ["Score"], ["Rotation map"], ["vs bench 1M", 1], ["3M", 1], ["6M", 1], ["Above 50-EMA", 1], ["Δ 20 sessions", 1], ["Trend"], ["Model"]], snap.map((r) => {
-    const tr = r.trend_ok === 1 ? "Pass" : r.trend_ok === 0 ? "Fail" : "n/a";
-    return `<tr class="${r.held ? "mf-held" : ""}" data-act="mfsec" data-v="${esc(r.sector)}"><td class="r">${ok(r.rank) ? r.rank : "—"}</td><td><b>${esc(r.sector)}</b></td><td>${bar(r.rank_pct)}</td><td>${pill(r.quadrant || "n/a", QUAD_C[r.quadrant] || T3)}</td>
-      <td class="r">${pc(r.rel_21)}</td><td class="r">${pc(r.rel_63)}</td><td class="r">${pc(r.rel_126)}</td><td class="r">${f(r.pct50, 0, false, "%")}</td><td class="r">${pc(r.d50, 0, "")}</td>
-      <td class="${tr === "Pass" ? "up" : tr === "Fail" ? "dn" : ""}">${tr}</td><td>${r.action ? pill(r.action, ACT_C[r.action]) : ""}</td></tr>`; }), "stick mf-rank");
+  const v2 = snap.some((r) => ok(r.high52_raw));
+  return tbl([["#", 1], ["Sector"], ["Score"], ...(v2 ? [["From 52w high", 1]] : []), ["Rotation map"], ["vs bench 1M", 1], ["3M", 1], ["6M", 1], ...(v2 ? [["Above 20-EMA", 1]] : []), ["Above 50-EMA", 1], ["Δ 20 sessions", 1], [v2 ? "vs 20-EMA" : "Trend"], ["Model"]], snap.map((r) => {
+    const tr = v2 ? (ok(r.dist20) ? (r.dist20 > 0 ? "Above" : "Below") : "n/a") : r.trend_ok === 1 ? "Pass" : r.trend_ok === 0 ? "Fail" : "n/a";
+    return `<tr class="${r.held ? "mf-held" : ""}" data-act="mfsec" data-v="${esc(r.sector)}"><td class="r">${ok(r.rank) ? r.rank : "—"}</td><td><b>${esc(r.sector)}</b></td><td>${bar(r.rank_pct)}</td>${v2 ? `<td class="r">${ok(r.high52_raw) ? f(r.high52_raw, 1, false, "%") : "n/a"}</td>` : ""}<td>${pill(r.quadrant || "n/a", QUAD_C[r.quadrant] || T3)}</td>
+      <td class="r">${pc(r.rel_21)}</td><td class="r">${pc(r.rel_63)}</td><td class="r">${pc(r.rel_126)}</td>${v2 ? `<td class="r">${f(r.pct20, 0, false, "%")}</td>` : ""}<td class="r">${f(r.pct50, 0, false, "%")}</td><td class="r">${pc(r.d50, 0, "")}</td>
+      <td class="${tr === "Pass" || tr === "Above" ? "up" : tr === "Fail" || tr === "Below" ? "dn" : ""}">${tr}</td><td>${r.action ? pill(r.action, ACT_C[r.action]) : ""}</td></tr>`; }), "stick mf-rank");
 }
 function regimeCard(d, M) {
   const r = d.regime, rg = r.label;
@@ -156,8 +161,8 @@ function regimeCard(d, M) {
 }
 function viewNow(d, M, snap) {
   const m = M.m, target = snap.filter((r) => r.target);
-  let out = regimeCard(d, M) + h("Model portfolio", `top ${M.n} by rotation score that pass the trend filter · equal weight · ` + (m.last_review ? "last review " + nice(m.last_review) : "no review yet"));
-  out += target.length ? `<div class="mf-cards">${target.map((r) => card(r, d.bench)).join("")}</div>` : note("No sector passes the trend filter today: the model would hold cash.");
+  let out = regimeCard(d, M) + h("Model portfolio", (V2(d) ? `top ${M.n} closest to their 52-week high` : `top ${M.n} by rotation score that pass the trend filter`) + " · equal weight · " + (m.last_review ? "last review " + nice(m.last_review) : "no review yet"));
+  out += target.length ? `<div class="mf-cards">${target.map((r) => card(r, d.bench)).join("")}</div>` : note(V2(d) ? "No sector has a ranking today." : "No sector passes the trend filter today: the model would hold cash.");
   const by = (a) => snap.filter((r) => r.action === a);
   const cols = [["Rotate in", GREEN, "New to the top slots, above trend.", by("Rotate in")], ["Rotate out", RED, "Fell below the rank buffer or the trend filter.", by("Rotate out")],
     ["Watch: improving", CYAN, "Improving quadrant and climbing the ranking, not in the slots yet. The early part of a rotation.", by("Watch: improving")]];
@@ -195,16 +200,24 @@ function viewMap(d, snap) {
 function viewSector(d, snap) {
   const F = S.mf, names = snap.map((r) => r.sector), pick = names.includes(F.pick) ? F.pick : names[0], r = snap.find((x) => x.sector === pick);
   const why = [...r.why]; if (r.action) why.push(`Model: ${r.action.toUpperCase()}, because ${ACT_WHY[r.action]} (market regime: ${d.regime.label}).`);
-  const contrib = Object.keys(d.weights).map((k) => { const z = r[k], v = r.contrib[k], lab = d.labels[k];
+  const keys = V2(d) ? [...Object.keys(d.weights), ...(d.context || [])] : Object.keys(d.weights);
+  const contrib = keys.map((k) => { const ctx = V2(d) && !(k in d.weights), z = r[k], v = ctx ? (ok(z) ? z * 0.5 : null) : r.contrib[k], lab = d.labels[k] + (ctx ? " · context" : "");
     if (!ok(z)) return `<div class="r"><span>${esc(lab)}</span><div class="tr"><s></s></div><b class="mu">n/a</b></div>`;
     const w = Math.min(50, (Math.abs(v) / 1.5) * 50); return `<div class="r"><span>${esc(lab)} <em>· z ${f(z, 2)}</em></span><div class="tr"><s></s><i style="${v >= 0 ? "left:50%" : "right:50%"};width:${w.toFixed(0)}%;background:${v >= 0 ? GREEN : RED}"></i></div><b>${f(v, 2)}</b></div>`; }).join("");
   let out = `<label class="f mf-pick"><span>Sector</span><select data-mf="pick">${snap.map((x) => `<option value="${esc(x.sector)}"${x.sector === pick ? " selected" : ""}>${esc(x.sector)} · rank ${x.rank}</option>`).join("")}</select></label>
     <div class="pf-2"><div>${card(r, d.bench)}${h("Why it ranks here", "every sentence is computed from the numbers")}<div class="card pad"><ul class="mf-why">${why.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div>
-    <div>${h("Score breakdown", `weight × z-score · ${r.n_parts || 0} of 5 components available`)}<div class="card pad"><div class="mf-contrib">${contrib}</div><div class="note" style="padding:10px 0 0">Each bar is that component's contribution to the final score (weights: momentum 35%, rotation 20%, breadth 20%, consistency 15%, activity 10%). z = how many standard deviations the sector is above (+) or below (−) the average sector today.</div></div></div></div>`;
+    <div>${V2(d) ? h("Ranking and readings", `ranked by the first line · ${hiTxt(r.high52_raw)}`) : h("Score breakdown", `weight × z-score · ${r.n_parts || 0} of 5 components available`)}<div class="card pad"><div class="mf-contrib">${contrib}</div><div class="note" style="padding:10px 0 0">${V2(d) ? "The ranking is the first line only: the sector index against its highest close of the last year, compared with every other sector (z-score). The five lines marked context were the previous model's score; they are shown at half scale because they no longer move the ranking. In the 15-year test the 52-week-high ranking alone beat their blend in both periods." : "Each bar is that component's contribution to the final score (weights: momentum 35%, rotation 20%, breadth 20%, consistency 15%, activity 10%)."} z = how many standard deviations the sector is above (+) or below (−) the average sector today.</div></div></div></div>`;
   const sd = S.mf.sec;
   if (!sd) { loadFlow("sectors"); return out + note(S.mf.secErr ? esc(S.mf.secErr) : "Loading this sector's history and members…"); }
   const x = sd.s[pick]; if (!x) return out + note("No history for this sector.");
   const c = (t, sub, body) => `<div>${h(t, sub)}<div class="card pad">${body}</div></div>`;
+  if (x.ix && x.ix.length && sd.d2y) {                      // stage 41: every group gets its own index chart, built from its members (most have no NSE index: Tyres, Cables, Sugar…)
+    const take = { "6M": 126, "1Y": 252, "2Y": 504 }[F.ixr] || 252, a0 = Math.max(0, sd.d2y.length - take), cut = (v) => v.slice(a0), base = cut(x.ix).find((v) => ok(v)) || 100, rb = (v) => cut(v).map((y) => (ok(y) ? (y / base) * 100 : null));
+    const last = x.ix[x.ix.length - 1], e20 = x.e20[x.e20.length - 1], e50 = x.e50[x.e50.length - 1], e200 = x.e200[x.e200.length - 1], vs = (e) => (ok(last) && ok(e) ? `${last > e ? "above" : "below"} (${f((last / e - 1) * 100, 1)}%)` : "n/a");
+    out += h(`${pick} index`, `equal weight of its ${x.n_members} members · rebased to 100 · 20, 50 and 200-session EMAs`) + `<div class="card pad">${seg("mfixr", [["6M", "6 months"], ["1Y", "1 year"], ["2Y", "2 years"]], F.ixr)}
+      ${lineChart(cut(sd.d2y), [{ n: pick, c: AMBER, v: rb(x.ix), w: 1.8 }, { n: "20 EMA", c: CYAN, v: rb(x.e20), w: 1.2 }, { n: "50 EMA", c: GREEN, v: rb(x.e50), w: 1.2 }, { n: "200 EMA", c: PURPLE, v: rb(x.e200), w: 1.2 }], { h: 300, fmt: (v) => num(v, 1) })}
+      <div class="note" style="padding:8px 0 0">Today it is ${vs(e20)} its 20 EMA, ${vs(e50)} its 50 EMA and ${vs(e200)} its 200 EMA. Arka builds this index every night from the members' prices, so sectors that NSE does not publish an index for have one too. It cannot be bought as one instrument.</div></div>`;
+  }
   out += `<div class="pf-2">${c("Price vs benchmark", "both rebased to 100 one year ago", lineChart(sd.d252, [{ n: pick, c: AMBER, v: x.lv, w: 1.8 }, { n: d.bench, c: "#A4ADBD", v: x.bv, w: 1.3 }, { n: "200-session average", c: "#52525B", v: x.tv, w: 1.2 }], { h: 260, hlines: [[100, "#56617A"]], fmt: (v) => num(v, 1) }))}
     ${c("Score rank over time", "percentile among all sectors (100 = best)", lineChart(sd.d252, [{ n: "Score percentile", c: CYAN, v: x.rank, w: 1.5 }], { h: 260, hlines: [[50, "#56617A"]], fmt: (v) => num(v, 0) }))}</div>
     <div class="pf-2">${c("Rotation path", "RS-Ratio and RS-Momentum", lineChart(sd.d180, [{ n: "RS-Ratio", c: AMBER, v: x.rr, w: 1.5 }, { n: "RS-Momentum", c: CYAN, v: x.rm, w: 1.5 }], { h: 240, hlines: [[100, "#56617A"]], fmt: (v) => num(v, 1) }))}
@@ -228,10 +241,10 @@ function viewProof(d, M) {
   const c = m.curve, series = [{ n: "Model", c: AMBER, v: c.model, w: 2 }, { n: d.bench, c: "#D0D5DE", v: c.bench, w: 1.3 }, { n: "All sectors equal-weight", c: "#7A8496", v: c.ew, w: 1.2 }];
   if (c.base) series.push({ n: "Plain 6-month momentum", c: CYAN, v: c.base, w: 1.2 });
   out += h("Growth of ₹100", `walk-forward · signal at the close, trade next close · ${num(M.cost, 2)}% round-trip cost on every change`) + `<div class="card pad">${lineChart(c.d, series, { h: 340, hlines: [[100, "#56617A"]], fmt: (v) => num(v, 0) })}</div>`;
-  const alt = [["Model (these settings)", mm], ["Plain 6-month momentum, no filters", m.base_metrics], [`Model with regime filter ${M.regime ? "off" : "on"}`, M.other && M.other.ok ? M.other.metrics : null]].filter(([, x]) => x);
+  const alt = [["Model (these settings)", mm], ...(d.v1 && d.v1.ok ? [["Previous model (v1: five-part blend, top 5, trend and regime filters)", d.v1.metrics]] : []), ["Plain 6-month momentum, no filters", m.base_metrics], [`Model with regime filter ${M.regime ? "off" : "on"}`, M.other && M.other.ok ? M.other.metrics : null]].filter(([, x]) => x);
   out += tbl([["Variant"], ["Per year", 1], ["vs benchmark", 1], ["Worst fall", 1], ["Sharpe", 1], ["Months beating", 1]], alt.map(([n, x]) => `<tr><td><b>${esc(n)}</b></td><td class="r">${pc(x.cagr)}</td><td class="r">${pc(x.excess_cagr, 1, " pts")}</td><td class="r">${f(x.max_dd, 1, false, "%")}</td><td class="r">${f(x.sharpe, 2, false)}</td><td class="r">${f(x.months_beat, 0, false, "%")}</td></tr>`))
     + '<div class="note">If the plain 6-month ranking does as well as the model, the extra components add nothing on this data and the simpler rule is the better one.</div>';
-  const t = d.ic[String(M.every)] || {}, hz = M.every, lab = (k) => d.labels[k] || (k === "score" ? "Rotation score" : "6-month momentum");
+  const t = d.ic[String(M.every)] || {}, hz = M.every, lab = (k) => (k === "score" ? (V2(d) ? "Ranking: 52-week high" : "Rotation score") : k === "score_v8" ? "Previous score (v1 blend)" : d.labels[k] || "6-month momentum");
   if ((t.ic || []).length) out += h("Does the score predict the next move?", `rank correlation (IC) between each date's score and the NEXT ${hz} sessions' return vs benchmark`) + tbl([["Component"], ["What it measures"], ["Mean IC", 1], ["t-stat", 1], ["IC above 0", 1], ["Dates", 1]],
     t.ic.map((x) => `<tr><td><b>${esc(lab(x.factor))}</b></td><td class="mf-wrap">${esc(IC_MEANING[x.factor] || "")}</td><td class="r">${pc(x.mean_ic, 3, "")}</td><td class="r">${f(x.t_stat, 1, false)}</td><td class="r">${f(x.pct_positive, 0, false, "%")}</td><td class="r">${x.dates}</td></tr>`))
     + '<div class="note">IC +0.05 or more with a t-stat above 2 is a useful signal; around 0 means no measurable edge on this history. Sectors move together, so the t-stat overstates certainty a little.</div>';
@@ -302,6 +315,7 @@ function viewFpi() {
 }
 function viewMethod(d) {
   const q = d.quality;
+  if (V2(d)) return methodV2(d);
   const rows = [["Relative momentum", "35%", "Sector ÷ benchmark change over 3, 6 and 12 months, each divided by its volatility", "Industry momentum is one of the most replicated effects in equities; NSE's own momentum indices rank on 6 and 12-month return ÷ volatility"],
     ["Rotation speed", "20%", "RS-Momentum from the Relative Rotation Graph", "Catches relative strength that is accelerating, the early part of a rotation"], ["Breadth", "20%", "% of members above their 50-EMA and its 20-session change", "A move carried by many stocks lasts longer than one carried by a few"],
     ["Trend consistency", "15%", "Up days minus down days in relative return, 6 months", "Steady gains persist longer than jumpy ones (“frog in the pan”)"], ["Up-day turnover", "10%", "Share of traded value in stocks that closed up, 5 sessions", "Where the day's money was traded"]];
@@ -322,6 +336,15 @@ function viewMethod(d) {
     + (q.failures.length ? `<details class="card mf-set"><summary>Tickers with no data · ${q.n_failures}</summary><div class="pad mf-txt">${q.failures.map(([k, v]) => `${esc(k)}: ${esc(v)}`).join("<br>")}</div></details>` : "")
     + (q.jumps.length ? `<details class="card mf-set"><summary>One-session moves above 25% · ${q.jumps.length} (check for unadjusted splits)</summary><div class="pad mf-txt">${q.jumps.map((j) => `${esc(j.symbol)} · ${esc(j.date)} · ${f(j.move_pct, 1, true, "%")}`).join("<br>")}</div></details>` : "");
 }
+function methodV2(d) {                                       // stage 41: the ranking and why it changed
+  return h("How the rotation model works") + `<div class="card pad mf-txt">
+    <p><b>1 · Rank every sector by how close it is to its own 52-week high.</b> Each sector is an equal-weight index of its members. Its closing level is divided by its highest close of the last 252 sessions, and sectors are compared with each other on the same day.</p>
+    <p><b>2 · Hold the top ${d.default.n}, change slowly.</b> Reviewed every ${d.default.every} sessions. A held sector stays while its rank is within twice the number held, so a sector hovering at the edge is not traded every month. No filter by default: the market regime filter can be switched on in Model settings.</p>
+    <p><b>3 · Why this ranking.</b> On 15 years of NSE prices (2012 to Nov 2026, the 500 most traded shares each day, 0.30% round-trip cost), 1,008 settings of 14 published rankings were tested, with rules set on 2012–20 and judged on 2021–26. Top 8 by closeness to the 52-week high, monthly, no filters, beat the equal-weight market by 8.0 points a year in 2012–20 and 5.9 in 2021–26, in 14 of 15 calendar years, with a smaller deepest fall than the market. The previous five-part blend with its trend and regime filters beat it by 1.4 and 1.8 points, in 7 of 15 years. The filters were the main cost: each removed about 3 points a year and barely reduced falls.</p>
+    <p><b>4 · What it does not prove.</b> Counting all settings tried, the chance the result is luck is about 16%, over the 10% bar set before the test. 2025 was a losing year against the market (−4 points). The groups use today's members, so past results read high. The 20-EMA and 200-session readings are shown for timing context; as filters they cost return in the test.</p></div>`
+    + h("Sources") + `<div class="card pad mf-txt">${SOURCES.map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener">${esc(t)}</a>`).join("<br>")}</div>`
+    + `<details class="card mf-set"><summary>Full rules (arka_flow/rotation.py)</summary><pre class="mf-pre">${esc(d.rules_doc)}</pre></details>`;
+}
 export function page() {
   const F = S.mf, d = F.d; resetCharts();
   const head = `<div class="hd"><div><h1>Money flow</h1><div class="sub">Sector rotation: where to be, and when</div></div></div>`;
@@ -337,7 +360,7 @@ export function page() {
 }
 export function csv() {
   const d = S.mf.d; if (!d) return;
-  const snap = snapOf(d, model(d)), keys = ["sector", "score", "rank", "rank_20_ago", "rank_pct", "momentum", "rotation", "breadth", "consistency", "activity", "n_parts", "rs_ratio", "rs_mom", "quadrant", "quadrant_10_ago", "trend_ok", "dist_trend", "rel_63", "rel_126", "rel_21", "pct50", "d50", "consistency_raw", "vol", "rank_change_20", "action"];
+  const snap = snapOf(d, model(d)), keys = ["sector", "score", "rank", "rank_20_ago", "rank_pct", "high52_raw", "dist20", "pct20", "momentum", "rotation", "breadth", "consistency", "activity", "n_parts", "rs_ratio", "rs_mom", "quadrant", "quadrant_10_ago", "trend_ok", "dist_trend", "rel_63", "rel_126", "rel_21", "pct50", "d50", "consistency_raw", "vol", "rank_change_20", "action"];
   const cell = (v) => (v == null ? "" : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v));
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([[keys.join(","), ...snap.map((r) => keys.map((k) => cell(r[k])).join(","))].join("\n")], { type: "text/csv" }));
   a.download = "arka_rotation_ranking.csv"; document.body.appendChild(a); a.click(); a.remove();
