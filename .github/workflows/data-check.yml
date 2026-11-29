@@ -79,6 +79,9 @@ jobs:
           export CODE_AT="$(gh api "repos/$GITHUB_REPOSITORY/commits?path=arka_model.py&per_page=1" --jq '.[0].commit.committer.date' 2>/dev/null || true)"
           export MODEL_BUSY="$(gh run list --workflow model.yml --limit 6 --json status --jq '[.[] | select(.status != "completed")] | length' 2>/dev/null || echo 0)"
           export CANDLES_BUSY="$(gh run list --workflow intraday-data.yml --limit 6 --json status --jq '[.[] | select(.status != "completed")] | length' 2>/dev/null || echo 0)"
+          git fetch --quiet --depth 1 origin market-data 2>/dev/null && git show FETCH_HEAD:regime_nifty500.json > "$RUNNER_TEMP/regime.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/regime.json"
+          export MARKET_BUSY="$(gh run list --workflow market-data.yml --limit 6 --json status --jq '[.[] | select(.status != "completed")] | length' 2>/dev/null || echo 0)"
+          export REGIME="$RUNNER_TEMP/regime.json"
           export INDEX="$RUNNER_TEMP/index.json" MSG="$RUNNER_TEMP/message.txt"
           python3 - <<'PY'
           import datetime as dt, json, os
@@ -99,7 +102,7 @@ jobs:
           # the close each file should reach: today's once its evening job has had time, otherwise the session before
           want_model = today if session(today) and mins >= 21 * 60 + 45 else before(today)
           want_candles = today if session(today) and mins >= 16 * 60 + 45 else before(today)
-          lines, out = [], {"model": "ok", "candles": "ok"}
+          lines, out = [], {"model": "ok", "candles": "ok", "market": "ok"}
           try:
               m = json.load(open("arka_data/model/model.json")); asof = dt.date.fromisoformat(str(m.get("asof"))[:10]); built = m.get("built") or ""
           except Exception as e:
@@ -131,11 +134,19 @@ jobs:
               c = f"The five-minute candles {'end on ' + nice(last) if last else 'could not be read'}; {nice(want_candles)} is missing. Orders are not affected."
               if busy("CANDLES_BUSY"): out["candles"] = "busy"; lines.append(c + " The Intraday data job is already running.")
               else: out["candles"] = "run"; lines.append(c + " The Intraday data job was started again.")
-          print(f"now {now:%Y-%m-%d %H:%M} IST · model ends {asof}, wanted {want_model} · candles end {last}, wanted {want_candles} · {out}")
+          try:                                       # stage 40: the Regime page's file (Yahoo's index candle is sometimes late when the evening job runs)
+              rg = dt.date.fromisoformat(str(json.load(open(os.environ["REGIME"])).get("asof"))[:10])
+          except Exception:
+              rg = None
+          if rg is not None and rg < want_model:
+              c = f"The Regime page ends on {nice(rg)}; {nice(want_model)} is missing. Orders are not affected."
+              if busy("MARKET_BUSY"): out["market"] = "busy"; lines.append(c + " The Market data job is already running.")
+              else: out["market"] = "run"; lines.append(c + " The Market data job was started again (about an hour).")
+          print(f"now {now:%Y-%m-%d %H:%M} IST · model ends {asof}, wanted {want_model} · candles end {last}, wanted {want_candles} · regime ends {rg} · {out}")
           text = ("ARKA · Data check, " + now.strftime("%I:%M %p").lstrip("0").lower() + "\n" + "\n".join(lines)) if lines else ""
           open(os.environ["MSG"], "w", encoding="utf-8").write(text)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-              f.write(f"model={out['model']}\ncandles={out['candles']}\ntell={'yes' if text else 'no'}\n")
+              f.write(f"model={out['model']}\ncandles={out['candles']}\nmarket={out['market']}\ntell={'yes' if text else 'no'}\n")
           print(text or "Everything is in place: nothing to do.")
           PY
 
@@ -155,6 +166,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run intraday-data.yml --ref "$GITHUB_REF_NAME"
 
+      - name: Start the Market data job again
+        id: start_market
+        if: steps.look.outputs.market == 'run'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run market-data.yml --ref "$GITHUB_REF_NAME"
+
       - name: Tell Telegram
         if: always() && steps.look.outputs.tell == 'yes'
         env:
@@ -162,9 +181,11 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           START_MODEL: ${{ steps.start_model.outcome }}
           START_CANDLES: ${{ steps.start_candles.outcome }}
+          START_MARKET: ${{ steps.start_market.outcome }}
         run: |
           if [ "$START_MODEL" = "failure" ]; then printf '\n%s' "The Arka Model job could NOT be started from here. Start it by hand: GitHub, Actions, Arka Model, Run workflow." >> "$RUNNER_TEMP/message.txt"; fi
           if [ "$START_CANDLES" = "failure" ]; then printf '\n%s' "The Intraday data job could not be started from here. Start it by hand: GitHub, Actions, Intraday data, Run workflow." >> "$RUNNER_TEMP/message.txt"; fi
+          if [ "$START_MARKET" = "failure" ]; then printf '\n%s' "The Market data job could not be started from here. Start it by hand: GitHub, Actions, Market data, Run workflow." >> "$RUNNER_TEMP/message.txt"; fi
           cat "$RUNNER_TEMP/message.txt"; echo
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then echo "The Telegram secrets are not set in this repository: no message sent."; exit 0; fi
           code=$(curl -sS --max-time 30 -o /dev/null -w "%{http_code}" "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text@$RUNNER_TEMP/message.txt" --data-urlencode "disable_web_page_preview=true" || true)
