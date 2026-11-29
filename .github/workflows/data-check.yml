@@ -1,0 +1,171 @@
+# Arka Trades · Data check (stage 39)
+# It does two things, and says nothing when all is well.
+#
+# A. When "Arka Model", "F&O data" or "Intraday data" ends without success (failed, cancelled or out of time), one message goes to Telegram
+#    at once, with the link to the run. The three jobs themselves are not changed.
+#
+# B. Every trading morning at about 7:10 am IST it looks at what last night's jobs left in the repository:
+#      1. arka_data/model/model.json: does it end on the last trading day, and was it built after the last change to arka_model.py?
+#      2. the five-minute candles on the "intraday-data" branch: do they reach the last trading day?
+#    If the model file is behind, it starts the Arka Model job again (about 40 minutes, so the plan is ready before 8:45 am) and tells Telegram.
+#    If the candles are behind, it starts the Intraday data job and tells Telegram (orders are not affected).
+#
+# Secrets (names only, the same two the other jobs use): TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID. Without them it still restarts the jobs.
+# It reads this repository and starts its own workflows. It cannot reach a broker, and it sends nothing private.
+#
+# To try it: Actions tab -> "Data check" -> "Run workflow". The log says what it found.
+# In the Actions list you will also see a short "Data check" entry after each of the three jobs: that is part A looking at the result.
+name: Data check
+
+on:
+  schedule:
+    - cron: "40 1 * * 1-5"        # 07:10 IST, Monday to Friday
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Arka Model", "F&O data", "Intraday data"]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: data-check-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  # A. a data job ended without success
+  failed:
+    name: Message when a data job fails
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Tell Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          JOB: ${{ github.event.workflow_run.name }}
+          RESULT: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          case "$JOB" in
+            "Arka Model") MORE="Until it succeeds there is no new plan: at 8:45 am the site says No new orders today. Open trades keep their stops and targets. The schedule tries again at 8:50 pm and 11:50 pm on trading days, and this check starts it once more at 7:10 am. To run it now: GitHub, Actions, Arka Model, Run workflow (about 40 minutes).";;
+            "F&O data") MORE="The Arka Model job runs after it and needs its files: without today's F&O data there is no new plan. It tries again at 11:00 pm. To run it now: GitHub, Actions, F&O data, Run workflow, then Arka Model.";;
+            *) MORE="Your orders are not affected: the five-minute candles feed the Lab only. What was collected is saved, and the next run picks up the rest. To run it now: GitHub, Actions, $JOB, Run workflow.";;
+          esac
+          printf '%s\n%s\n%s\n' "ARKA · The $JOB job did not finish ($RESULT)." "$MORE" "The run: $RUN_URL" > "$RUNNER_TEMP/message.txt"
+          cat "$RUNNER_TEMP/message.txt"
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then echo "The Telegram secrets are not set in this repository: no message sent."; exit 0; fi
+          code=$(curl -sS --max-time 30 -o /dev/null -w "%{http_code}" "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text@$RUNNER_TEMP/message.txt" --data-urlencode "disable_web_page_preview=true" || true)
+          echo "Telegram answered HTTP $code"
+
+  # B. the morning look at last night's files (also when you press Run workflow)
+  check:
+    name: Morning check of last night's files
+    if: github.event_name != 'workflow_run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Look at last night's files
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOLIDAYS: "2026-12-25"        # weekday exchange holidays still ahead; add the 2027 list when NSE publishes it
+        run: |
+          git fetch --quiet --depth 1 origin intraday-data 2>/dev/null && git show FETCH_HEAD:m5/index.json > "$RUNNER_TEMP/index.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/index.json"
+          export CODE_AT="$(gh api "repos/$GITHUB_REPOSITORY/commits?path=arka_model.py&per_page=1" --jq '.[0].commit.committer.date' 2>/dev/null || true)"
+          export MODEL_BUSY="$(gh run list --workflow model.yml --limit 6 --json status --jq '[.[] | select(.status != "completed")] | length' 2>/dev/null || echo 0)"
+          export CANDLES_BUSY="$(gh run list --workflow intraday-data.yml --limit 6 --json status --jq '[.[] | select(.status != "completed")] | length' 2>/dev/null || echo 0)"
+          export INDEX="$RUNNER_TEMP/index.json" MSG="$RUNNER_TEMP/message.txt"
+          python3 - <<'PY'
+          import datetime as dt, json, os
+          IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+          now = dt.datetime.fromisoformat(os.environ["NOW"]) if os.environ.get("NOW") else dt.datetime.now(IST)      # NOW is only for testing
+          today, mins = now.date(), now.hour * 60 + now.minute
+          hol = set(os.environ.get("HOLIDAYS", "").replace(",", " ").split())
+          session = lambda d: d.weekday() < 5 and d.isoformat() not in hol
+          def before(d):
+              d -= dt.timedelta(days=1)
+              while not session(d): d -= dt.timedelta(days=1)
+              return d
+          def after(d):
+              d += dt.timedelta(days=1)
+              while not session(d): d += dt.timedelta(days=1)
+              return d
+          nice = lambda d: d.strftime("%a %d %b").replace(" 0", " ")
+          # the close each file should reach: today's once its evening job has had time, otherwise the session before
+          want_model = today if session(today) and mins >= 21 * 60 + 45 else before(today)
+          want_candles = today if session(today) and mins >= 16 * 60 + 45 else before(today)
+          lines, out = [], {"model": "ok", "candles": "ok"}
+          try:
+              m = json.load(open("arka_data/model/model.json")); asof = dt.date.fromisoformat(str(m.get("asof"))[:10]); built = m.get("built") or ""
+          except Exception as e:
+              m, asof, built = None, None, ""; print("model.json could not be read:", e)
+          busy = lambda k: (os.environ.get(k) or "0").strip() not in ("", "0")
+          why = ""
+          if asof is None:
+              why = "The model file could not be read."
+          elif asof < want_model:
+              why = f"The model file ends on {nice(asof)}; the plan for {nice(after(want_model))} needs {nice(want_model)}."
+          else:
+              try:
+                  code = dt.datetime.fromisoformat(os.environ.get("CODE_AT", "").replace("Z", "+00:00")); made = dt.datetime.fromisoformat(built)
+                  if made.tzinfo is None: made = made.replace(tzinfo=IST)
+                  if code > made: why = f"arka_model.py changed on {nice(code.astimezone(IST))} and the model file was built before that ({nice(made.astimezone(IST))}), so the plan still follows the older rules."
+              except Exception as e:
+                  print("build time not compared:", e)
+          if why:
+              if busy("MODEL_BUSY"):
+                  out["model"] = "busy"; lines.append(why + " The Arka Model job is already running: nothing more to do.")
+              else:
+                  out["model"] = "run"; lines.append(why + " The Arka Model job was started again (about 40 minutes). A message follows if it fails. If it is not done by 8:45 am the site says No new orders today.")
+              if asof is not None and asof < want_model: lines.append(f"If the exchange was closed on {nice(want_model)}, ignore this and add the date to HOLIDAYS in data-check.yml.")
+          try:
+              last = dt.date.fromisoformat(str(json.load(open(os.environ["INDEX"])).get("last"))[:10])
+          except Exception:
+              last = None
+          if last is None or last < want_candles:
+              c = f"The five-minute candles {'end on ' + nice(last) if last else 'could not be read'}; {nice(want_candles)} is missing. Orders are not affected."
+              if busy("CANDLES_BUSY"): out["candles"] = "busy"; lines.append(c + " The Intraday data job is already running.")
+              else: out["candles"] = "run"; lines.append(c + " The Intraday data job was started again.")
+          print(f"now {now:%Y-%m-%d %H:%M} IST · model ends {asof}, wanted {want_model} · candles end {last}, wanted {want_candles} · {out}")
+          text = ("ARKA · Data check, " + now.strftime("%I:%M %p").lstrip("0").lower() + "\n" + "\n".join(lines)) if lines else ""
+          open(os.environ["MSG"], "w", encoding="utf-8").write(text)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"model={out['model']}\ncandles={out['candles']}\ntell={'yes' if text else 'no'}\n")
+          print(text or "Everything is in place: nothing to do.")
+          PY
+
+      - name: Start the Arka Model job again
+        id: start_model
+        if: steps.look.outputs.model == 'run'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run model.yml --ref "$GITHUB_REF_NAME"
+
+      - name: Start the Intraday data job again
+        id: start_candles
+        if: steps.look.outputs.candles == 'run'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run intraday-data.yml --ref "$GITHUB_REF_NAME"
+
+      - name: Tell Telegram
+        if: always() && steps.look.outputs.tell == 'yes'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          START_MODEL: ${{ steps.start_model.outcome }}
+          START_CANDLES: ${{ steps.start_candles.outcome }}
+        run: |
+          if [ "$START_MODEL" = "failure" ]; then printf '\n%s' "The Arka Model job could NOT be started from here. Start it by hand: GitHub, Actions, Arka Model, Run workflow." >> "$RUNNER_TEMP/message.txt"; fi
+          if [ "$START_CANDLES" = "failure" ]; then printf '\n%s' "The Intraday data job could not be started from here. Start it by hand: GitHub, Actions, Intraday data, Run workflow." >> "$RUNNER_TEMP/message.txt"; fi
+          cat "$RUNNER_TEMP/message.txt"; echo
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then echo "The Telegram secrets are not set in this repository: no message sent."; exit 0; fi
+          code=$(curl -sS --max-time 30 -o /dev/null -w "%{http_code}" "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text@$RUNNER_TEMP/message.txt" --data-urlencode "disable_web_page_preview=true" || true)
+          echo "Telegram answered HTTP $code"
