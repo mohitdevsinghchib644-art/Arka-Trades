@@ -1,6 +1,6 @@
 // Arka Trades · alerts (stage 37): the bell, the pop-ups, the sound and browser notifications, on every page.
 // The worker writes the alerts on its own timer (8:45 orders, 9:16 stops and targets, stops and targets reached, the 3:00 and 3:15 reminders,
-// the day summary and warnings) and, when it is set up, sends the same text to Telegram. This file only reads /api/alerts.
+// the day summary, warnings and, since stage 39, a crossed loss line) and, when it is set up, sends the same text to Telegram. This file only reads /api/alerts.
 // Nothing here places an order. A member login sees the alerts without the desk's quantities and rupee amounts.
 import { S, api, esc, toast } from "./app.js";
 
@@ -13,7 +13,7 @@ const busyHours = () => { const t = istNow(), d = t.getUTCDay(), m = t.getUTCHou
 const seen = () => +ls(SEEN) || 0, soundOn = () => ls(SOUND) !== "off";
 const unread = () => A.list.filter((a) => a.id > seen()).length;
 const LV = { action: ["a", "Do now"], warn: ["r", "Check"], info: ["", "Info"] };
-const KIND = { plan: "Orders", levels: "Levels", reenter: "Swing stops", stop: "Stop", target: "Target", remind: "Reminder", summary: "Summary", health: "Warning", test: "Test" };
+const KIND = { plan: "Orders", levels: "Levels", reenter: "Swing stops", stop: "Stop", target: "Target", remind: "Reminder", summary: "Summary", health: "Warning", risk: "Loss line", test: "Test" };
 
 export const bell = () => `<button class="ib al-bell" data-act="albell" aria-label="Alerts" title="Alerts"><svg viewBox="0 0 24 24">${BELL}</svg><b class="al-n"${unread() ? "" : " hidden"}>${Math.min(unread(), 99)}</b></button>`;
 function badge() { const n = unread(); document.querySelectorAll(".al-n").forEach((b) => { b.hidden = !n; b.textContent = String(Math.min(n, 99)); }); }
