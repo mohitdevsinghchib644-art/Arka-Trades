@@ -60,7 +60,7 @@ FIRST, UNSEEN = "2019-01-01", "2025-01-01"          # first scored day · start 
 STEP, PURGE, SEEDS = 63, 6, (7, 11)
 FORWARD_DAYS = 60                                     # sessions of signals logged before the open that a book needs before it can be approved
 MAX_TRAIN, SECTOR_CAP, TRIALS = 220_000, 3, 340        # TRIALS: every rule variant ever compared on this data, for the deflated Sharpe (160 after the first 28 Nov 2026 round, 230 after the second, 311 after the stop/target round of stage 37, 340 after the research rounds of 28 Nov 2026)
-TRIALS_DAY = 1340                                     # the intraday book's own count: the 340 and the 1,000-configuration search that produced stage 38
+TRIALS_DAY = 1358                                     # the intraday book's own count: the 340, the 1,000-configuration search that produced stage 38 and the 18 variants of round 5 (stage 40), none of which was adopted
 KEEP_RANK, MAX_HOLD, TGT_L = 80, 20, 4.0                # long book (from 28 Nov 2026): a trade is kept while the model still ranks the stock in its top KEEP_RANK,
                                                        # stage 37 adds a TGT_L ATR target (chosen on 2019-24 among target-bearing rules; it costs ~2 points a year there and ~0.5 unseen),
                                                        # at most MAX_HOLD sessions, with the same stop. Same signals, fewer round trips: 0.30% every 5 sessions was ~15% a year of cost
@@ -255,21 +255,26 @@ def walk_market(M):
     return G, len(X)
 
 
-REGIMES = ["Strong bullish", "Weak bullish", "Sideways", "Distribution", "Strong bearish", "High volatility"]
+REGIMES = ["Strong bullish", "Weak bullish", "Pullback", "Distribution", "Recovery", "Weak bearish", "Strong bearish", "High volatility"]
+# Stage 40: the old "Sideways" was a catch-all for three different markets (a pullback above the 200-day, a recovery under it, and a weak tape that is not washed out),
+# so it is now three labels. The sentence that goes with a label describes the tape and gives no advice: on 2019-24 against 2025-26 no label told the index or
+# the books apart in a way that lasted (market.evidence carries that table). The only rule that reads a label is BLOCK, and its two labels are defined exactly as before.
 def regime_of(r):
-    """Fixed, readable rules on the market readings (not a fitted model). Returns the regime, its reasons and the stance."""
+    """Fixed, readable rules on the market readings (not a fitted model). Returns the label, its reasons and one sentence that says what the label means."""
     up200, up50, br, brc, ivp, r5 = r.ni_d200 > 0, r.ni_d50 > 0, r.br_d50, r.br_d50_5, r.ni_ivpct, r.ni_r5
     why = [f"NIFTY is {abs(r.ni_d200) * 100:.1f}% {'above' if up200 else 'below'} its 200-day average and {abs(r.ni_d50) * 100:.1f}% {'above' if up50 else 'below'} its 50-day",
            f"{br * 100:.0f}% of F&O stocks are above their 50-day average ({'+' if brc >= 0 else '−'}{abs(brc) * 100:.0f} points in a week)",
            f"NIFTY implied volatility is at its {ordinal(ivp * 100)} percentile of the last 120 sessions" if ivp == ivp else "NIFTY implied volatility percentile not available",
            f"FIIs hold {r.fi_ils * 100:.0f}% of their index futures long ({'+' if r.fi_ils5 >= 0 else '−'}{abs(r.fi_ils5) * 100:.0f} points in a week)" if r.fi_ils == r.fi_ils else "FII positioning not available",
            f"NIFTY put-call ratio {r.ni_pcr:.2f}" if r.ni_pcr == r.ni_pcr else ""]
-    if ivp == ivp and ivp >= 0.9 and r5 <= -0.02: reg, act = "High volatility", "Sharp fall with volatility near its high. Smallest size. Wait for the range to settle before fresh longs."
-    elif up200 and up50 and br >= 0.6: reg, act = "Strong bullish", "Trend and breadth agree. Full long book; shorts only on the weakest names."
-    elif up200 and up50: reg, act = "Weak bullish", "The index is up but fewer stocks are taking part. Be selective with longs."
-    elif up200 and not up50 and (br < 0.45 or brc <= -0.1): reg, act = "Distribution", "The index lost its 50-day average and breadth is falling. Cut aggressive longs; short-side research first."
-    elif not up200 and not up50 and br < 0.4: reg, act = "Strong bearish", "Trend and breadth are both down. Longs are against the tide; the short book leads."
-    else: reg, act = "Sideways", "No clear trend. Few trades; no trade is a valid decision."
+    if ivp == ivp and ivp >= 0.9 and r5 <= -0.02: reg, act = "High volatility", "NIFTY fell 2% or more this week with implied volatility near its 120-day high."
+    elif up200 and up50 and br >= 0.6: reg, act = "Strong bullish", "NIFTY is above its 50-day and 200-day averages, and 60% or more of F&O stocks are above their 50-day."
+    elif up200 and up50: reg, act = "Weak bullish", "NIFTY is above both averages, but fewer than 60% of F&O stocks are above their 50-day."
+    elif up200 and not up50 and (br < 0.45 or brc <= -0.1): reg, act = "Distribution", "NIFTY has lost its 50-day average and breadth is thin or falling fast."
+    elif up200 and not up50: reg, act = "Pullback", "NIFTY is under its 50-day average but above its 200-day, and breadth is holding."
+    elif not up200 and not up50 and br < 0.4: reg, act = "Strong bearish", "NIFTY is under both averages and fewer than 40% of F&O stocks are above their 50-day."
+    elif not up200 and up50: reg, act = "Recovery", "NIFTY is back above its 50-day average but still under its 200-day."
+    else: reg, act = "Weak bearish", "NIFTY is under both averages, but 40% or more of F&O stocks are still above their 50-day."
     return reg, [w for w in why if w], act
 
 
@@ -368,6 +373,29 @@ def record(D, days, side, by, by_mom, G, t0, t1, sims, rng):
            "calibration": {"bins": bins, "brier": round(float(((cal["p_" + side] - (cal[yc] > 0)) ** 2).mean()), 4) if len(cal) else None, "brier_base": round(float(((cal[yc] > 0).mean() - (cal[yc] > 0)).pow(2).mean()), 4) if len(cal) else None, "n": int(len(cal))},
            "_curve": c, "_rand": np.median(R, axis=0), "_ni": ni / ni[0], "_mom": cm}
     return out
+
+
+def regime_evidence(D, M, G, days, t0, tu, last_full, dayx, calls):
+    """Stage 40, output only: what each label and each tested switch has meant, with 2019-24 and 2025-26 kept apart. No signal reads this.
+    Every number is an average over evenings: the intraday book's next session at full size, the five best-ranked swing signals of each side, and NIFTY's next 20 sessions."""
+    n = len(days); des = np.zeros(n, bool); des[t0:min(tu, last_full)] = True; uns = np.zeros(n, bool); uns[tu:last_full] = True
+    lab = M["regime"].reindex(days).to_numpy(); ni = M.ni_c.reindex(days).ffill().to_numpy(); f20 = np.full(n, np.nan); f20[:-20] = ni[20:] / ni[:-20] - 1
+    def picks(sc, y):
+        x = D[(D.t >= t0) & D[sc].notna() & D[y].notna()]; x = x[x.groupby("t")[sc].rank(ascending=False, method="first") <= TOP]; return x.groupby("t")[y].mean().reindex(range(n)).to_numpy()
+    lng, sht = picks("score", "yk"), picks("score_s", "ys"); dx = np.full(n, np.nan); dx[np.asarray(dayx[0]) - 1] = dayx[1]      # the intraday result belongs to the evening that chose the names
+    def ms(v, m):
+        v = v[m & np.isfinite(v)]; k = len(v); return [f_(v.mean() * 100, 3) if k >= 15 else None, int(k), f_(v.mean() / v.std(ddof=1) * math.sqrt(k), 1) if k >= 15 and v.std() > 0 else None]
+    two = lambda v, m: {"design": ms(v, m & des), "unseen": ms(v, m & uns)}
+    rows = [{"regime": g, "days": [int((lab[des] == g).sum()), int((lab[uns] == g).sum())], "nifty20": two(f20, lab == g), "day": two(dx, lab == g), "long": two(lng, lab == g), "short": two(sht, lab == g)} for g in REGIMES]
+    def carry(k):                                     # do the labels keep their order from one period to the next? +1 the same order, 0 no relation, -1 reversed
+        a = [(r[k]["design"][0], r[k]["unseen"][0]) for r in rows if r[k]["design"][0] is not None and r[k]["unseen"][0] is not None]
+        return f_(pd.Series([v[0] for v in a]).corr(pd.Series([v[1] for v in a]), method="spearman"), 2) if len(a) >= 4 else None
+    gv = G.g_mkt.reindex(days).to_numpy(); cs = np.full(n, np.nan); cs[:min(n, len(calls))] = np.asarray(calls, float)[:n]; blk = np.isin(lab.astype(str), BLOCK["short"]); known = np.array([isinstance(v, str) for v in lab])
+    sw = {"day": {"cut": two(dx, cs == 1), "open": two(dx, np.isfinite(cs) & (cs != 1))}, "long": {"cut": two(lng, gv <= 0), "open": two(lng, gv > 0)}, "short": {"cut": two(sht, blk), "open": two(sht, known & ~blk)}}
+    for v in sw.values():                             # a switch held up when the state it trades in earned more than the state it cuts, in both periods
+        d_, u_ = (v["open"]["design"][0], v["cut"]["design"][0]), (v["open"]["unseen"][0], v["cut"]["unseen"][0]); v["held"] = None if None in d_ + u_ else bool(d_[0] > d_[1] and u_[0] > u_[1])
+    alld = {"day": two(dx, np.isfinite(dx)), "long": two(lng, np.isfinite(lng)), "short": two(sht, np.isfinite(sht)), "nifty20": two(f20, np.isfinite(f20))}
+    return {"rows": rows, "all": alld, "carry": {k: carry(k) for k in ("nifty20", "day", "long", "short")}, "switches": sw, "top": TOP, "design": [str(days[t0])[:10], str(days[min(tu, last_full) - 1])[:10]], "unseen": [str(days[tu])[:10], str(days[last_full - 1])[:10]] if last_full > tu else None}
 
 
 def ordinal(x):
@@ -486,11 +514,54 @@ def audit_stats(r, t, tmin=None):
             "session": {"n": int(len(sess)), "mean": round(float(sess.mean()) * 100, 3), "sd": round(float(sess.std(ddof=1)) * 100, 3)}, "cone": cone}
 
 
+EDGE_SIZES, EDGE_KEEP = (0.5, 1.0, 1.5, 2.0, 3.0), (1.0, 0.5, 0.25)        # sizes as a multiple of the book · share of the backtest's daily edge that is assumed to survive
+EDGE_TESTS = {"date": "2026-11-29", "tried": 18, "adopted": 0,   # research round 5: every idea was written down with its reason before any result was looked at
+              "rule": "A change is adopted only if it beats stage 38 day by day in 2019-24 and again in 2025-26, with a t of 2 or more in 2019-24 and over the whole period, and is ahead in six of the eight years.",
+              "rows": [{"what": "Sell with a limit order at or above yesterday's close instead of at the open", "tried": 12, "result": "The average trade got better, but fewer orders filled and the total did not rise: the best variant (ten candidates, limit at the close) made 124.5% and 85.3% a year against 122.7% and 88.5%, and was ahead in 5 of the 8 years.", "verdict": "Not adopted"},
+                       {"what": "Trade at half size in a market state that looks bad for shorts (strong month, NIFTY above its 50-day, broad breadth, short gauge negative, next-day model high)", "tried": 5, "result": "Every one of the five lowered the return in 2019-24 and in 2025-26: the state did not tell good days from bad ones in both periods.", "verdict": "Not adopted"},
+                       {"what": "Teach the day model three more readings (the opening gap, five days of overnight moves, how far the close sat under the high, all in ATR)", "tried": 1, "result": "The three readings added nothing: 117.8% and 89.4% a year against 122.7% and 88.5%, and it was ahead in 3 of the 8 years.", "verdict": "Not adopted"}]}
+def day_edge(S, T, R, x, days, span, tu):
+    """Stage 40, output only: where the intraday book's result comes from, what would lose it, and 100,000 simulated years at each size. No signal reads this."""
+    two = lambda f: {"design": f(True), "unseen": f(False)}
+    tt = lambda v: f_(v.mean() / v.std(ddof=1) * math.sqrt(len(v)), 1) if len(v) > 30 and v.std() > 0 else None
+    A = S[(S.o > 0) & (S.c > 0)]; dm = (-(A.c / A.o - 1)).groupby(A.t).mean(); dd_ = dm.index.to_numpy() + 1 < tu        # one number a session: stocks move together, so the drift is tested on day averages
+    drift = two(lambda d: {"avg": f_(dm[dd_ == d].mean() * 100, 3), "t": tt(dm[dd_ == d].to_numpy()), "days": int((dd_ == d).sum())})
+    rd = (R.t + 1 < tu).to_numpy(); anyone = two(lambda d: {"avg": f_((R.r[rd == d] - DAY_COST).mean() * 100, 3), "n": int((rd == d).sum())})
+    td = (T.t + 1 < tu).to_numpy(); gm = T.gross.groupby(T.t).mean(); gd = gm.index.to_numpy() + 1 < tu; tr = T.r - DAY_COST
+    top = two(lambda d: {"gross": f_(gm[gd == d].mean() * 100, 3), "t": tt(gm[gd == d].to_numpy()), "net": f_(tr[td == d].mean() * 100, 3), "breakeven": f_(T.r[td == d].mean() * 100, 3), "n": int((td == d).sum())})
+    Q = S[(S.rk <= 20) & (S.o > 0) & (S.c > 0)].copy(); Q["r"] = day_exit(Q.o, Q.h, Q.l, Q.c, Q.atr, -1, DAY_STOP, DAY_TGT) - DAY_COST; qd = (Q.t + 1 < tu).to_numpy()
+    ranks = [{"from": lo, "to": hi, **two(lambda d: f_(Q.r[(Q.rk >= lo) & (Q.rk <= hi) & (qd == d)].mean() * 100, 3))} for lo, hi in ((1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 7), (8, 10), (11, 20))]
+    gp = ((T.o - T.c0) / T.atr).to_numpy()
+    gaps = [{"label": lb, **two(lambda d: f_(tr[m & (td == d)].mean() * 100, 3) if (m & (td == d)).sum() >= 30 else None), "n": [int((m & td).sum()), int((m & ~td).sum())]}
+            for lb, m in (("Down over 0.5 ATR", gp < -0.5), ("Down a little", (gp >= -0.5) & (gp < -0.1)), ("About flat", (gp >= -0.1) & (gp <= 0.1)), ("Up a little", (gp > 0.1) & (gp <= 0.5)), ("Up over 0.5 ATR", gp > 0.5))]
+    dts = pd.to_datetime(days[span]); iso = dts.isocalendar(); w = pd.Series(1 + x).groupby([iso.year.to_numpy(), iso.week.to_numpy()]).prod().to_numpy() - 1; q = lambda v, p_: f_(float(np.quantile(v, p_)) * 100, 2)
+    eq = np.cumprod(1 + x); under = eq < np.maximum.accumulate(eq) - 1e-12; run = longest = 0
+    for u_ in under: run = run + 1 if u_ else 0; longest = max(longest, run)
+    tail = {"day": {"p5": q(x, 0.05), "p1": q(x, 0.01), "worst": f_(float(x.min()) * 100, 2), "n": int(len(x)), "lose": f_(float((x < 0).mean()) * 100, 0)},
+            "week": {"p5": q(w, 0.05), "p1": q(w, 0.01), "worst": f_(float(w.min()) * 100, 2), "n": int(len(w)), "lose": f_(float((w < 0).mean()) * 100, 0)}, "under": int(longest)}
+    B = max(5000, int(100_000 * SIMS) // 5000 * 5000); chunk, blk, n = 5000, 10, 250; g_ = np.random.default_rng(40); mu = float(x.mean()); acc = {(e, z): ([], []) for e in EDGE_KEEP for z in EDGE_SIZES}
+    for _ in range(B // chunk):                       # one-year paths in 10-session blocks drawn from the book's own days, so runs of bad days stay together
+        st = g_.integers(0, len(x) - blk + 1, size=(chunk, n // blk)); r_ = x[(st[:, :, None] + np.arange(blk)[None, None, :]).reshape(chunk, -1)]
+        for e in EDGE_KEEP:
+            re_ = r_ - (1 - e) * mu                  # the same days with part of the average taken out: what if only half, or a quarter, of the backtest's edge is real
+            for z in EDGE_SIZES:
+                e_ = np.cumprod(1 + z * re_, 1); acc[(e, z)][0].append(e_[:, -1] - 1); acc[(e, z)][1].append((e_ / np.maximum(np.maximum.accumulate(e_, 1), 1.0) - 1).min(1))
+    rows = []
+    for (e, z), (tot, dd) in acc.items():
+        tot, dd = np.concatenate(tot), np.concatenate(dd)
+        rows.append({"edge": e, "size": z, "median": f_(float(np.median(tot)) * 100, 0), "p5": f_(float(np.quantile(tot, 0.05)) * 100, 0), "p1": f_(float(np.quantile(tot, 0.01)) * 100, 0), "loss": f_(float((tot < 0).mean()) * 100, 1),
+                     "dd": f_(float(np.median(dd)) * 100, 1), "dd5": f_(float(np.quantile(dd, 0.05)) * 100, 1), "dd1": f_(float(np.quantile(dd, 0.01)) * 100, 1), "over25": f_(float((dd < -0.25).mean()) * 100, 1), "over50": f_(float((dd < -0.5).mean()) * 100, 2)})
+    grid = np.arange(0.25, 30.01, 0.25); kel = {}
+    for e in EDGE_KEEP:                               # the size that would have grown fastest: far above anything sensible, which is the reason not to size on a backtest
+        re_ = x - (1 - e) * mu; gr = [float(np.mean(np.log1p(k * re_))) if 1 + k * re_.min() > 0 else -9.0 for k in grid]; kel[str(e)] = f_(float(grid[int(np.argmax(gr))]), 2)
+    return {"drift": drift, "any": anyone, "top": top, "ranks": ranks, "gaps": gaps, "tail": tail, "sims": {"years": int(B), "block": blk, "sessions": int(len(x)), "mean": f_(mu * 100, 3), "rows": rows}, "kelly": kel, "cost": DAY_COST * 100, "tests": EDGE_TESTS}
+
+
 def day_book(D, F, days, t0, tu, call=None):
     """The day book. Research on the 10 years showed where the short model's edge sits: its picks fall between the open and the close and
     rise again overnight ("tug of war", Lou, Polk and Skouras 2019). So this book sells the DAY_N best ranks at the next open and buys
     them back at that day's close: no position is held overnight. Every day, no gauge, no regime rule. Returns the record and the history of picks."""
-    S = pd.DataFrame({"t": D.t.to_numpy(), "sym": D.sym.to_numpy(), "sc": D.score_s.to_numpy(), "sd": D.score_d.to_numpy(), "atr": D.atr.to_numpy(), "o": F.o1x.to_numpy(), "h": F.h1x.to_numpy(), "l": F.l1x.to_numpy(), "c": F.c1x.to_numpy()}); S = day_rank(S[(S.t >= t0) & S.sc.notna()])
+    S = pd.DataFrame({"t": D.t.to_numpy(), "sym": D.sym.to_numpy(), "sc": D.score_s.to_numpy(), "sd": D.score_d.to_numpy(), "atr": D.atr.to_numpy(), "o": F.o1x.to_numpy(), "h": F.h1x.to_numpy(), "l": F.l1x.to_numpy(), "c": F.c1x.to_numpy(), "c0": D.c.to_numpy()}); S = day_rank(S[(S.t >= t0) & S.sc.notna()])
     hist = S[S.rk <= max(20, 2 * DAY_N)]; T = S[(S.rk <= DAY_N) & (S.o > 0) & (S.c > 0)].copy()
     T["gross"] = -(T.c / T.o - 1); hit = T.h >= T.o + DAY_STOP * T.atr; thit = ~hit & (T.l <= T.o - DAY_TGT * T.atr); T["r"] = day_exit(T.o, T.h, T.l, T.c, T.atr, -1, DAY_STOP, DAY_TGT); span = np.arange(t0 + 1, len(days))
     cs_ = np.full(len(days), np.nan) if call is None else np.asarray(call, float); size = lambda tt: np.where(cs_[np.asarray(tt, int)] == 1, DAY_BULL_SIZE, 1.0)      # half size the day after a BULLISH NIFTY call
@@ -519,6 +590,7 @@ def day_book(D, F, days, t0, tu, call=None):
            "ranks": [{"from": lo, "to": hi, "design": f_(-(v[v.t < tu - 1].c / v[v.t < tu - 1].o - 1).mean() * 100, 3), "unseen": f_(-(v[v.t >= tu - 1].c / v[v.t >= tu - 1].o - 1).mean() * 100, 3)} for lo, hi in ((1, 5), (6, 10), (11, 20), (21, 40), (41, 80), (81, 999)) for v in [S[(S.r0 >= lo) & (S.r0 <= hi) & (S.o > 0)]]],
            "years": [{"year": int(y), "unseen": str(y) >= UNSEEN[:4], "ret": f_((np.prod(1 + x[yr == y]) - 1) * 100, 1), "maxdd": f_(float((eq(x[yr == y]) / np.maximum.accumulate(eq(x[yr == y])) - 1).min()) * 100, 1), "won": f_((x[yr == y] > 0).mean() * 100, 0)} for y in sorted(set(yr))],
            "curve": {"d": [str(days[t0 + i])[:10] for i in pick], "model": [round(float(curve[i]) * 100, 2) for i in pick], "random": [round(float(eq(xr)[i]) * 100, 2) for i in pick]}}
+    out["edge"] = day_edge(S, T, R, x, days, span, tu); out["_xfull"] = (span, x_full)
     hist = hist.assign(date=[str(days[t])[:10] for t in hist.t], rank=hist.rk.astype(int), atr=hist.atr.round(4))[["date", "sym", "rank", "atr"]].sort_values(["date", "rank"]); out["_curve"] = curve      # atr: the lab sets the same stops and targets
     return out, hist
 
@@ -754,7 +826,7 @@ def build(P, say=print):
     if BAN: say(f"F&O ban list for {BAN_FOR}: {', '.join(sorted(BAN))} (no new swing short there)")
     gn = G.iloc[t0:last_full].dropna(subset=["g_n1", "t_n1"]); upc = gn.g_n1 > 0; gu = gn[gn.index >= UNSEEN]
     rc = M["regime"].reindex(days[t0:]).value_counts()
-    out["market"] = {"regime": reg, "why": why, "action": act, "regime_days": [{"regime": k, "share": round(float(rc.get(k, 0) / max(1, rc.sum())) * 100, 0)} for k in REGIMES],
+    out["market"] = {"regime": reg, "why": why, "action": act, "what": act, "regime_days": [{"regime": k, "share": round(float(rc.get(k, 0) / max(1, rc.sum())) * 100, 0)} for k in REGIMES],
                      "regime_last": [{"d": str(d)[:10], "r": r} for d, r in M["regime"].iloc[-60:].items()],
                      "nifty_up": bool(g.g_n1 > 0), "nifty_pct": f_(float((hist.g_n1 < g.g_n1).mean()) * 100, 0), "nifty": f_(float(M.ni_c.iloc[-1])),
                      "nifty_rec": {"n": int(len(gn)), "right": round(float(((gn.t_n1 > 0) == upc).mean()) * 100, 1), "always_up": round(float((gn.t_n1 > 0).mean()) * 100, 1), "after_up": f_(gn.t_n1[upc].mean() * 100, 3), "after_down": f_(gn.t_n1[~upc].mean() * 100, 3),
@@ -843,6 +915,7 @@ def build(P, say=print):
     nc, nc_state = nifty_call(P, M, days, t0, tu, last_full); say(f"NIFTY call for the next session: {nc['call']} (score at its {ordinal(nc['pct']) if nc['pct'] is not None else '?'} percentile)")
     day, day_hist = day_book(D, D, days, t0, tu, call=nc_state); TS = day_rank(pd.DataFrame({"t": T.t.to_numpy(), "sym": T.sym.to_numpy(), "sc": T.score_s.to_numpy(), "sd": T.score_d.to_numpy()}, index=T.index)); TS = T.loc[TS[TS.rk <= DAY_N].sort_values("rk").index]
     day["size"] = DAY_BULL_SIZE if nc["call"] == "BULLISH" else 1.0
+    out["market"]["evidence"] = regime_evidence(D, M, G, days, t0, tu, last_full, day.pop("_xfull"), nc_state)
     day["picks"] = [{"sym": r.sym, "rank": i + 1, "close": f_(r.c), "atr": f_(r.atr), "stop_pct": f_(DAY_STOP * r.atr / r.c * 100, 1), "stop_at_close": to_tick(r.c + DAY_STOP * r.atr, down=False), "target_at_close": to_tick(r.c - DAY_TGT * r.atr, down=False), "sector": SECTOR.get(r.sym, ""), **facts(r)} for i, r in enumerate(TS.itertuples())]
     day["status"], day["status_why"] = "test", "Backtested on daily opening and closing prices, confirmed on two years of five-minute prices. Paper only until 60 sessions of the paper journal match the backtest: the whole result depends on selling at the opening price."
     dl, dl_picks, dl_hist = day_long_book(D, days, t0, tu)
