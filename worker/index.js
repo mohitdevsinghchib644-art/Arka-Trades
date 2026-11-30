@@ -134,7 +134,8 @@ export async function totp(secret, at = Date.now()) {       // RFC 6238, 30 seco
   const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]), h = new Uint8Array(await crypto.subtle.sign("HMAC", k, msg)), o = h[19] & 15;
   return String((((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1000000).padStart(6, "0");
 }
-const angelHead = (env, jwt) => ({ "content-type": "application/json", accept: "application/json", "x-usertype": "USER", "x-sourceid": "WEB", "x-clientlocalip": "127.0.0.1", "x-clientpublicip": "127.0.0.1",
+// stage 41.1: Angel One's gateway (a web firewall) answers HTTP 403 with an HTML "Request Rejected" page to requests without a browser-like User-Agent
+const angelHead = (env, jwt) => ({ "content-type": "application/json", accept: "application/json", "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "x-usertype": "USER", "x-sourceid": "WEB", "x-clientlocalip": "127.0.0.1", "x-clientpublicip": "127.0.0.1",
   "x-macaddress": "00:00:00:00:00:00", "x-privatekey": env.ANGEL_API_KEY, ...(jwt ? { authorization: "Bearer " + jwt } : {}) });
 async function angelLogin(env, ctx, fresh = false) {        // one login is reused for 5 hours; a failed login is not retried for 90 seconds
   const cache = typeof caches !== "undefined" && caches.default, key = new Request("https://cache.arka/angel-session");
@@ -142,8 +143,8 @@ async function angelLogin(env, ctx, fresh = false) {        // one login is reus
   let v;
   try {
     const r = await fetch(ANGEL + "/rest/auth/angelbroking/user/v1/loginByPassword", { method: "POST", headers: angelHead(env), body: JSON.stringify({ clientcode: env.ANGEL_CLIENT_CODE, password: env.ANGEL_PIN, totp: await totp(env.ANGEL_TOTP_SECRET) }) });
-    const d = await r.json().catch(() => null);
-    v = d && d.status && d.data && d.data.jwtToken ? { jwt: d.data.jwtToken } : { err: "Angel One login refused: " + String((d && (d.message || d.errorcode)) || "HTTP " + r.status).slice(0, 120) };
+    const raw = await r.text(), d = (() => { try { return JSON.parse(raw); } catch { return null; } })(), sid = (raw.match(/support ID[^0-9]*([0-9]{6,})/i) || [])[1];
+    v = d && d.status && d.data && d.data.jwtToken ? { jwt: d.data.jwtToken } : { err: "Angel One login refused: " + String((d && (d.message || d.errorcode)) || "HTTP " + r.status + (sid ? ` (gateway "Request Rejected", support ID ${sid})` : "")).slice(0, 160) };
   } catch (e) { v = { err: "Angel One could not be reached: " + String(e.message || e).slice(0, 80) }; }
   if (cache) { const put = cache.put(key, new Response(JSON.stringify(v), { headers: { "cache-control": `max-age=${v.jwt ? 18000 : 90}` } })); ctx && ctx.waitUntil ? ctx.waitUntil(put) : await put; }
   if (v.err) throw new Error(v.err);
