@@ -39,7 +39,8 @@ def call(path: str, body: dict, key: str, jwt: str = "") -> dict:
     if path not in ALLOWED:                                                 # a hard stop: this script can only log in and read candles
         raise RuntimeError("This script does not call " + path)
     head = {"content-type": "application/json", "accept": "application/json", "x-usertype": "USER", "x-sourceid": "WEB", "x-clientlocalip": "127.0.0.1",
-            "x-clientpublicip": "127.0.0.1", "x-macaddress": "00:00:00:00:00:00", "x-privatekey": key, "user-agent": "Mozilla/5.0"}
+            "x-clientpublicip": "127.0.0.1", "x-macaddress": "00:00:00:00:00:00", "x-privatekey": key,
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"}      # Angel One's firewall answers 403 to a bare "Mozilla/5.0"
     if jwt:
         head["authorization"] = "Bearer " + jwt
     req = urllib.request.Request(BASE + path, data=json.dumps(body).encode(), headers=head, method="POST")
@@ -125,6 +126,7 @@ class Session:
                 return d.get("data") or []
             msg, code = str(d.get("message") or ""), str(d.get("errorcode") or ""); low = msg.lower()
             if "no data" in low: return []
+            if attempt == 0 and self.waits < 5: print(f"    Angel One answered: {(msg or code or 'nothing')[:80]} ({code}) - waiting and trying again")
             if ("token" in low or "session" in low or code in ("AG8001", "AG8002", "AB8050", "AB8051")) and not relogged:      # the session ran out: log in again once
                 try: self.jwt = login(self.env); relogged = True; continue
                 except SystemExit: return None
@@ -171,6 +173,8 @@ def summary(out: Path) -> dict:
 
 
 def main() -> int:
+    try: sys.stdout.reconfigure(line_buffering=True)      # every line shows in the GitHub log at once, not at the end
+    except Exception: pass
     ap = argparse.ArgumentParser(); ap.add_argument("--out", required=True); ap.add_argument("--days", type=int, default=730); ap.add_argument("--root", default="."); ap.add_argument("--minutes", type=float, default=300)
     ap.add_argument("--only", default="", help="comma-separated symbols, for a quick test"); a = ap.parse_args()
     env = {k: os.environ.get(k, "").strip() for k in ("ANGEL_API_KEY", "ANGEL_CLIENT_CODE", "ANGEL_PIN", "ANGEL_TOTP_SECRET")}
