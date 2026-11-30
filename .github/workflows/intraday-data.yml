@@ -2,7 +2,10 @@
 # Collects five-minute candles for every F&O stock, NIFTY and BANK NIFTY from Angel One and keeps them on the
 # "intraday-data" branch, one file a month (m5/YYYY-MM.csv.gz). This is the history intraday rules are tested on.
 #
-# It only logs in and reads candles. It cannot place, change or cancel an order: the script refuses any other address.
+# It also keeps five-minute futures open interest (oi5/YYYY-MM.csv.gz). Angel One only has that for listed contracts
+# (about three months back), so it builds up from the first run.
+#
+# It only logs in and reads candles and open interest. It cannot place, change or cancel an order: the script refuses any other address.
 #
 # Needs four repository secrets (Settings -> Secrets and variables -> Actions -> New repository secret), with the same
 # names and values as in Cloudflare:  ANGEL_API_KEY  ANGEL_CLIENT_CODE  ANGEL_PIN  ANGEL_TOTP_SECRET
@@ -55,6 +58,16 @@ jobs:
           ANGEL_TOTP_SECRET: ${{ secrets.ANGEL_TOTP_SECRET }}
           DAYS: ${{ github.event.inputs.days || '730' }}
         run: python intraday_data.py --out "$OUT" --days "${DAYS//[^0-9]/}" --minutes 300
+
+      - name: Collect open interest (futures, five-minute)
+        if: always()
+        continue-on-error: true
+        env:
+          ANGEL_API_KEY: ${{ secrets.ANGEL_API_KEY }}
+          ANGEL_CLIENT_CODE: ${{ secrets.ANGEL_CLIENT_CODE }}
+          ANGEL_PIN: ${{ secrets.ANGEL_PIN }}
+          ANGEL_TOTP_SECRET: ${{ secrets.ANGEL_TOTP_SECRET }}
+        run: python intraday_oi.py --out "$OUT" --minutes 40
 
       - name: Intraday lab (tests the ideas on the candles)
         if: always()
