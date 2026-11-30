@@ -1,7 +1,8 @@
 """Arka Trades · intraday open interest collector.
 
 Reads five-minute open interest for the futures of every F&O stock (plus NIFTY and BANK NIFTY) from Angel One SmartAPI and
-keeps it as one file a month:  oi5/YYYY-MM.csv.gz  with the columns  sym,t,exp,oi   (t is Indian time, exp the contract's expiry).
+keeps it as one file a month:  oi5/YYYY-MM.csv.gz  with the columns  sym,t,exp,oi   (t is Indian time, exp the expiry of the contract
+that was asked). Angel One answers with one continuous near-month series, so there is one reading per name and time.
 The files live on the "intraday-data" branch, next to the five-minute candles. Angel One only has this history for contracts
 that are still listed (about three months back), so the history grows from the first run onward: run it early, it cannot be
 rebuilt later.
@@ -65,7 +66,7 @@ def expiry(x: str) -> str | None:
 
 
 def futures(want: set, today: str) -> list:
-    """[(SYMBOL, expiry, token)] for every listed futures contract of the wanted names that has not expired."""
+    """[(SYMBOL, expiry, token)]: the nearest futures contract of each wanted name that has not expired."""
     req = urllib.request.Request(MASTER, headers={"user-agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=240) as r:
         rows = json.loads(r.read().decode())
@@ -75,7 +76,10 @@ def futures(want: set, today: str) -> list:
         name, tk, e = str(x.get("name", "")).upper(), str(x.get("token", "")), expiry(x.get("expiry", ""))
         if name in want and tk.isdigit() and e and e >= today:
             out.append((name, e, tk))
-    return sorted(out)
+    near = {}
+    for name, e, tk in sorted(out):          # the nearest expiry only: Angel One answers for that token with one continuous near-month
+        near.setdefault(name, (name, e, tk))  # series (checked against NSE's end-of-day figures), and refuses the far months
+    return sorted(near.values())
 
 
 def parse(rows) -> list:
@@ -111,7 +115,10 @@ class Session:
             if ("token" in low or "session" in low or code in ("AG8001", "AG8002", "AB8050", "AB8051")) and not relogged:
                 try: self.jwt = login(self.env); relogged = True; continue
                 except SystemExit: return None
-            if any(w in low for w in ("too many", "rate", "exceed", "limit", "access denied", "try again", "try after", "timeout", "timed out")) or code.startswith("HTTP") or code in ("AB1004", "NET") or not msg:
+            if code == "AB1004" or "something went wrong" in low:                 # Angel One has nothing for this contract: two tries, then move on
+                if attempt >= 1: return None
+                time.sleep(3 * WAIT); continue
+            if any(w in low for w in ("too many", "rate", "exceed", "limit", "access denied", "try again", "timeout", "timed out")) or code.startswith("HTTP") or code == "NET" or not msg:
                 self.pace = min(8.0, max(1.0, self.pace * 2)); self.waits += 1; time.sleep(min(60, 5 * 2 ** attempt) * WAIT); continue
             print("    refused:", msg[:100]); return None
         return None
@@ -123,8 +130,8 @@ def load_month(out: Path, m: str) -> dict:
         with gzip.open(f, "rt", newline="") as g:
             next(g, None)
             for line in g:
-                p = line.rstrip("\n").rsplit(",", 1)
-                if len(p) == 2: d[p[0]] = p[1]
+                p = line.rstrip("\n").split(",")
+                if len(p) == 4: d[p[0] + "," + p[1]] = p[2] + "," + p[3]          # one reading per name and time, whichever contract it came from
     return d
 
 
@@ -148,13 +155,15 @@ def main() -> int:
     idx = out / "oi5" / "index.json"; prev = {}
     try: prev = json.loads(idx.read_text())
     except Exception: pass
-    req = dict(prev.get("req") or {})                                        # "SYM|expiry": the last time already stored
-    print(f"{len(C)} futures contracts of {len(have)} names · five-minute open interest · {len(req)} contracts already have some stored" + (f" · no futures found for: {', '.join(sorted(names - have)[:20])}" if names - have else ""))
+    req = {}                                                                 # SYMBOL: the last time already stored
+    for k0, v0 in (prev.get("req") or {}).items():
+        k0 = k0.split("|")[0]; req[k0] = max(v0, req.get(k0, ""))
+    print(f"{len(C)} futures contracts of {len(have)} names · five-minute open interest · {len(req)} names already have some stored" + (f" · no futures found for: {', '.join(sorted(names - have)[:20])}" if names - have else ""))
     if not C: raise SystemExit("Angel One's contract list has no futures for these names.")
     ses = Session(env, a.minutes); print("Logged in.")
     M, touched, added, failed, asked, empty, stopped = {}, set(), 0, [], 0, 0, False
     for n, (sym, e, tk) in enumerate(C):
-        k = sym + "|" + e; start = max(P(req[k]) - dt.timedelta(days=1), now - dt.timedelta(days=a.days)) if k in req else now - dt.timedelta(days=a.days); last = req.get(k); ok = True
+        k = sym; start = max(P(req[k]) - dt.timedelta(days=1), now - dt.timedelta(days=a.days)) if k in req else now - dt.timedelta(days=a.days); last = req.get(k); ok = True
         while start < now:
             if ses.out_of_time(): stopped = True; break
             end = min(start + dt.timedelta(days=WINDOW), now); rows = ses.oi(tk, start, end); asked += 1
@@ -163,8 +172,8 @@ def main() -> int:
             for t, v in rows:
                 m = t[:7]
                 if m not in M: M[m] = load_month(out, m)
-                kk = f"{sym},{t},{e}"
-                if M[m].get(kk) != str(v): M[m][kk] = str(v); touched.add(m); added += 1
+                kk = f"{sym},{t}"
+                if kk not in M[m] or M[m][kk].rsplit(",", 1)[1] != str(v): M[m][kk] = f"{e},{v}"; touched.add(m); added += 1
                 last = t if last is None or t > last else last
             start = end
         if stopped: break
@@ -184,7 +193,6 @@ def main() -> int:
                 p = line.split(",")
                 if len(p) == 4: c += 1; syms.add(p[0]); first = p[1] if first is None or p[1] < first else first; lastt = p[1] if lastt is None or p[1] > lastt else lastt
         rows[Path(f).name[:7]] = c
-    today = now.strftime("%Y-%m-%d"); req = {k: v for k, v in req.items() if k.split("|")[1] >= (now - dt.timedelta(days=10)).strftime("%Y-%m-%d")}      # expired contracts are dropped from the to-do list, their rows stay
     info = {"built": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "interval": INTERVAL, "symbols": len(syms), "first": first, "last": lastt, "rows": rows, "added": added,
             "failed": failed[:50], "empty_windows": empty, "calls": asked, "complete": not failed and not stopped, "req": req}
     (out / "oi5").mkdir(parents=True, exist_ok=True); idx.write_text(json.dumps(info)); total = sum(rows.values())
