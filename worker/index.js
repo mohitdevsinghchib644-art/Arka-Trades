@@ -719,9 +719,9 @@ async function sb(env, path, init = {}) {
 // Tables: model_trades, intraday_snaps (supabase_arka_journal.sql).
 const istNow = () => new Date(Date.now() + 19800000), istDayOf = (sec) => new Date(sec * 1000 + 19800000).toISOString().slice(0, 10);
 async function liveModel(env, ctx) {                        // the small file arka_model.py writes for this job; the full model file when it is not there yet
-  let t = await repoFile(env, ctx, "arka_data/model/live.json", 600);
+  let t = await repoFile(env, ctx, "arka_data/model/live.json", 120);
   if (t) { try { const d = JSON.parse(t); if (d && d.asof && d.rules) return d; } catch { /* fall through */ } }
-  t = await repoFile(env, ctx, "arka_data/model/model.json", 600); if (!t) return null;
+  t = await repoFile(env, ctx, "arka_data/model/model.json", 120); if (!t) return null;
   let d; try { d = JSON.parse(t); } catch { return null; } if (!d || !d.books || !d.rules) return null;
   const picks = []; for (const k of ["long", "short"]) { const by = Object.fromEntries((d.books[k].ranked || []).map((r) => [r.sym, r])); for (const x of d.books[k].picks || []) { const r = by[x]; if (r) picks.push({ sym: x, side: k, rank: r.rank, prob: r.prob, atr: r.atr, close: r.close, ...(r.lot ? { lot: r.lot, lot_value: r.lot_value, fut: r.fut } : {}) }); } }
   const un = (k) => ((d.books[k] && d.books[k].record && d.books[k].record.unseen) || {}).audit || null;
@@ -1448,11 +1448,11 @@ async function portfolio(env, request, url, sub) {
 }
 
 // ── files written into the repo by the workflows (public): signals, deals, the daily brief ──
-async function repoFile(env, ctx, path, ttl = 600, branch = "main") {      // -> text, or null when the file is not there
+async function repoFile(env, ctx, path, ttl = 600, branch = "main", fresh = false) {      // -> text, or null when the file is not there; fresh skips both caches (stage 44)
   const url = `https://raw.githubusercontent.com/${env.GITHUB_REPO || REPO}/${branch}/${path}`;
   const cache = typeof caches !== "undefined" && caches.default, key = new Request(url);
-  if (cache) { const hit = await cache.match(key); if (hit) return hit.text(); }
-  const r = await fetch(url, { headers: { "user-agent": UA } });
+  if (cache && !fresh) { const hit = await cache.match(key); if (hit) return hit.text(); }
+  const r = await fetch(fresh ? `${url}?t=${Date.now()}` : url, { headers: { "user-agent": UA }, ...(fresh ? { cf: { cacheTtl: 0 } } : {}) });
   if (!r.ok) return null;
   const text = await r.text();
   if (cache) { const put = cache.put(key, new Response(text, { headers: { "cache-control": `max-age=${ttl}` } })); ctx && ctx.waitUntil ? ctx.waitUntil(put) : await put; }
@@ -1466,9 +1466,9 @@ async function signals(env, ctx) {
 // the desk's other files: candles for the chart picker, the index option chain (NIFTY and BANKNIFTY rows only) and the live order log
 async function deskFile(env, ctx, url) {
   const f = url.searchParams.get("f");
-  if (f === "model") { const t = await repoFile(env, ctx, "arka_data/model/model.json"); return t == null ? json({}) : raw(t); }       // the Arka Model desk (arka_model.py)
+  if (f === "model") { const t = await repoFile(env, ctx, "arka_data/model/model.json", 120, "main", url.searchParams.get("fresh") === "1"); return t == null ? json({}) : raw(t); }       // stage 44: 2 minutes, not 10       // the Arka Model desk (arka_model.py)
   if (f === "ilab") { const t = await repoFile(env, ctx, "lab.json", 1800, "intraday-data"); return t == null ? json({}) : raw(t); }       // intraday_lab.py results
-  if (f === "mcharts") { const t = await repoFile(env, ctx, "arka_data/model/charts.json"); return t == null ? json({}) : raw(t); }
+  if (f === "mcharts") { const t = await repoFile(env, ctx, "arka_data/model/charts.json", 120); return t == null ? json({}) : raw(t); }
   if (f === "charts") { const t = await repoFile(env, ctx, "arka_data/signals/charts.json"); return t == null ? json({}) : raw(t); }
   if (f === "chain") { const t = await repoFile(env, ctx, "arka_data/fno/chain_latest.csv", 1800); return json({ rows: t == null ? [] : chainRows(t) }); }
   if (f === "log") { const t = await repoFile(env, ctx, "arka_data/signals/log.csv"); if (t == null) return json({ rows: [] });
