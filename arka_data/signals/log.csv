@@ -1,2 +1,5 @@
 date,book,action,sym,price,stop,note
 2026-11-25,swing,BUY,NAZARA,373.36,326.41,next open
+2026-11-30,leaders,BUY,SSWL,461.51,,next open
+2026-11-30,leaders,SELL,THANGAMAYL,3516.14,,Fell out of the top 20% by strength
+2026-11-30,swing,SELL,NAZARA,381.72,,Closed above the 5-day average
