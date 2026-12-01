@@ -11,14 +11,23 @@
 # Nothing private is sent: the plan holds the model's public picks and levels. Quantities come later, from the website at 8:45 am.
 #
 # First time: Actions tab -> "Arka Model" -> "Run workflow". It takes about 40 minutes (two models over ten years of history).
-# After that it runs by itself at about 8:50 pm and 11:50 pm IST, Monday to Friday (after "F&O data").
+# After that it starts by itself as soon as "F&O data" has finished (about 8:05 pm), with 11:50 pm IST as a backstop (stage 44).
+# A run that starts by itself and finds nothing new (no newer F&O day, arka_model.py unchanged) stops after a minute.
+# Run workflow by hand always does the full run.
 name: Arka Model
 
 on:
   schedule:
-    - cron: "20 15 * * 1-5"       # 20:50 IST
-    - cron: "20 18 * * 1-5"       # 23:50 IST, in case NSE published late
+    - cron: "20 18 * * 1-5"       # 23:50 IST, a backstop
+  workflow_run:                    # stage 44: right after F&O data, so the model never runs on yesterday's F&O files
+    workflows: ["F&O data"]
+    types: [completed]
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Run even when there is nothing new (yes / no)"
+        required: false
+        default: "yes"
 
 permissions:
   contents: write
@@ -29,28 +38,56 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Anything new?
+        id: new
+        env:
+          FORCE: ${{ github.event.inputs.force || 'yes' }}
+        run: |
+          git pull --quiet --rebase origin "$GITHUB_REF_NAME" || true       # F&O data may have saved a minute ago
+          python3 - <<'PY'
+          import json, os, subprocess
+          ev = os.environ.get("GITHUB_EVENT_NAME", "")
+          def asof(p):
+              try: return str(json.load(open(p)).get("asof"))[:10]
+              except Exception: return ""
+          fno, model = asof("arka_data/fno/meta.json"), asof("arka_data/model/model.json")
+          t = lambda *a: subprocess.run(["git", "log", "-1", "--format=%ct", "--", *a], capture_output=True, text=True).stdout.strip() or "0"
+          code_newer = int(t("arka_model.py", "signal_engine.py", "sector_map.py")) > int(t("arka_data/model/model.json"))
+          go = (ev == "workflow_dispatch" and os.environ.get("FORCE", "yes").strip().lower() != "no") or not model or fno > model or code_newer
+          print(f"event {ev} · F&O data ends {fno or '?'} · model file ends {model or '?'} · code changed since: {code_newer} -> {'run' if go else 'nothing new, skip'}")
+          open(os.environ["GITHUB_OUTPUT"], "a").write(f"go={'yes' if go else 'no'}\n")
+          PY
 
       - uses: actions/setup-python@v5
+        if: steps.new.outputs.go == 'yes'
         with:
           python-version: "3.11"
 
       - name: Install
+        if: steps.new.outputs.go == 'yes'
         run: pip install --quiet requests "pandas>=3,<4" numpy "scikit-learn>=1.5"
 
       - name: Price history
+        if: steps.new.outputs.go == 'yes'
         run: git clone --quiet --depth 1 https://github.com/BennyThadikaran/eod2_data.git "$RUNNER_TEMP/eod2_data"
 
       - name: Train, score and test
+        if: steps.new.outputs.go == 'yes'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python arka_model.py --eod "$RUNNER_TEMP/eod2_data"
 
       - name: Save to the repository
+        if: steps.new.outputs.go == 'yes'
         run: |
           git config user.name "arka-data-bot"
           git config user.email "arka-data-bot@users.noreply.github.com"
