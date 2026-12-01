@@ -4,10 +4,12 @@
 # A. When "Arka Model", "F&O data" or "Intraday data" ends without success (failed, cancelled or out of time), one message goes to Telegram
 #    at once, with the link to the run. The three jobs themselves are not changed.
 #
-# B. Every trading morning at about 7:10 am IST it looks at what last night's jobs left in the repository:
+# B. Every trading morning at about 7:10 am IST, and every trading evening at about 9:40 pm (stage 44), it looks at what the jobs left:
+#      0. arka_data/fno/meta.json: does the F&O data reach the last trading day? The model cannot be newer than it (stage 44).
 #      1. arka_data/model/model.json: does it end on the last trading day, and was it built after the last change to arka_model.py?
 #      2. the five-minute candles on the "intraday-data" branch: do they reach the last trading day?
-#    If the model file is behind, it starts the Arka Model job again (about 40 minutes, so the plan is ready before 8:45 am) and tells Telegram.
+#    If the F&O data is behind, it starts the F&O data job, waits for it, then starts Arka Model (about 45 minutes in all) and tells Telegram.
+#    If only the model file is behind, it starts the Arka Model job again (about 40 minutes, so the plan is ready before 8:45 am) and tells Telegram.
 #    If the candles are behind, it starts the Intraday data job and tells Telegram (orders are not affected).
 #
 # Secrets (names only, the same two the other jobs use): TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID. Without them it still restarts the jobs.
@@ -20,6 +22,7 @@ name: Data check
 on:
   schedule:
     - cron: "40 1 * * 1-5"        # 07:10 IST, Monday to Friday
+    - cron: "10 16 * * 1-5"       # 21:40 IST: the evening jobs should be done by now (stage 44)
   workflow_dispatch:
   workflow_run:
     workflows: ["Arka Model", "F&O data", "Intraday data"]
@@ -65,7 +68,7 @@ jobs:
     name: Morning check of last night's files
     if: github.event_name != 'workflow_run'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
@@ -77,6 +80,7 @@ jobs:
         run: |
           git fetch --quiet --depth 1 origin intraday-data 2>/dev/null && git show FETCH_HEAD:m5/index.json > "$RUNNER_TEMP/index.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/index.json"
           export CODE_AT="$(gh api "repos/$GITHUB_REPOSITORY/commits?path=arka_model.py&per_page=1" --jq '.[0].commit.committer.date' 2>/dev/null || true)"
+          export FNO_BUSY="$(gh run list --workflow fno-data.yml --limit 6 --json status --jq '[.[] | select(.status != "completed")] | length' 2>/dev/null || echo 0)"
           export MODEL_BUSY="$(gh run list --workflow model.yml --limit 6 --json status --jq '[.[] | select(.status != "completed")] | length' 2>/dev/null || echo 0)"
           export CANDLES_BUSY="$(gh run list --workflow intraday-data.yml --limit 6 --json status --jq '[.[] | select(.status != "completed")] | length' 2>/dev/null || echo 0)"
           git fetch --quiet --depth 1 origin market-data 2>/dev/null && git show FETCH_HEAD:regime_nifty500.json > "$RUNNER_TEMP/regime.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/regime.json"
@@ -100,14 +104,23 @@ jobs:
               return d
           nice = lambda d: d.strftime("%a %d %b").replace(" 0", " ")
           # the close each file should reach: today's once its evening job has had time, otherwise the session before
-          want_model = today if session(today) and mins >= 21 * 60 + 45 else before(today)
+          want_model = today if session(today) and mins >= 21 * 60 + 30 else before(today)
           want_candles = today if session(today) and mins >= 16 * 60 + 45 else before(today)
-          lines, out = [], {"model": "ok", "candles": "ok", "market": "ok"}
+          lines, out = [], {"model": "ok", "candles": "ok", "market": "ok", "fno": "ok"}
+          busy = lambda k: (os.environ.get(k) or "0").strip() not in ("", "0")
+          try:                                       # stage 44: the F&O data comes first; a model run before it only rebuilds the old plan
+              fno = dt.date.fromisoformat(str(json.load(open("arka_data/fno/meta.json")).get("asof"))[:10])
+          except Exception as e:
+              fno = None; print("arka_data/fno/meta.json could not be read:", e)
+          fno_late = fno is None or fno < want_model
+          if fno_late:
+              c = f"The F&O data {'ends on ' + nice(fno) if fno else 'could not be read'}; {nice(want_model)} is missing, so the Arka Model job cannot make the plan for {nice(after(want_model))}."
+              if busy("FNO_BUSY"): out["fno"] = "busy"; lines.append(c + " The F&O data job is already running; Arka Model starts by itself when it ends.")
+              else: out["fno"] = "run"; lines.append(c + " The F&O data job was started; Arka Model follows when it is done (about 45 minutes in all).")
           try:
               m = json.load(open("arka_data/model/model.json")); asof = dt.date.fromisoformat(str(m.get("asof"))[:10]); built = m.get("built") or ""
           except Exception as e:
               m, asof, built = None, None, ""; print("model.json could not be read:", e)
-          busy = lambda k: (os.environ.get(k) or "0").strip() not in ("", "0")
           why = ""
           if asof is None:
               why = "The model file could not be read."
@@ -120,7 +133,9 @@ jobs:
                   if code > made: why = f"arka_model.py changed on {nice(code.astimezone(IST))} and the model file was built before that ({nice(made.astimezone(IST))}), so the plan still follows the older rules."
               except Exception as e:
                   print("build time not compared:", e)
-          if why:
+          if why and fno_late:
+              out["model"] = "after_fno" if out["fno"] == "run" else "ok"      # the model follows the F&O data job, never before it
+          elif why:
               if busy("MODEL_BUSY"):
                   out["model"] = "busy"; lines.append(why + " The Arka Model job is already running: nothing more to do.")
               else:
@@ -142,13 +157,29 @@ jobs:
               c = f"The Regime page ends on {nice(rg)}; {nice(want_model)} is missing. Orders are not affected."
               if busy("MARKET_BUSY"): out["market"] = "busy"; lines.append(c + " The Market data job is already running.")
               else: out["market"] = "run"; lines.append(c + " The Market data job was started again (about an hour).")
-          print(f"now {now:%Y-%m-%d %H:%M} IST · model ends {asof}, wanted {want_model} · candles end {last}, wanted {want_candles} · regime ends {rg} · {out}")
+          print(f"now {now:%Y-%m-%d %H:%M} IST · F&O data ends {fno} · model ends {asof}, wanted {want_model} · candles end {last}, wanted {want_candles} · regime ends {rg} · {out}")
           text = ("ARKA · Data check, " + now.strftime("%I:%M %p").lstrip("0").lower() + "\n" + "\n".join(lines)) if lines else ""
           open(os.environ["MSG"], "w", encoding="utf-8").write(text)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-              f.write(f"model={out['model']}\ncandles={out['candles']}\nmarket={out['market']}\ntell={'yes' if text else 'no'}\n")
+              f.write(f"model={out['model']}\ncandles={out['candles']}\nmarket={out['market']}\nfno={out['fno']}\ntell={'yes' if text else 'no'}\n")
           print(text or "Everything is in place: nothing to do.")
           PY
+
+      - name: Start the F&O data job, wait for it, then Arka Model
+        id: start_fno
+        if: steps.look.outputs.fno == 'run'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run fno-data.yml --ref "$GITHUB_REF_NAME"
+          sleep 25
+          id="$(gh run list --workflow fno-data.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
+          echo "F&O data run $id"
+          gh run watch "$id" --interval 30 --exit-status
+          git pull --quiet origin "$GITHUB_REF_NAME" || true
+          echo "F&O data now ends on $(python3 -c "import json; print(json.load(open('arka_data/fno/meta.json')).get('asof'))")"
+          gh workflow run model.yml --ref "$GITHUB_REF_NAME" -f force=no       # it stops in a minute if the run that F&O data starts by itself got there first
 
       - name: Start the Arka Model job again
         id: start_model
@@ -179,10 +210,12 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          START_FNO: ${{ steps.start_fno.outcome }}
           START_MODEL: ${{ steps.start_model.outcome }}
           START_CANDLES: ${{ steps.start_candles.outcome }}
           START_MARKET: ${{ steps.start_market.outcome }}
         run: |
+          if [ "$START_FNO" = "failure" ]; then printf '\n%s' "The F&O data job did not finish from here (NSE may not have published yet, or it was refused). Start it by hand: GitHub, Actions, F&O data, Run workflow, then Arka Model." >> "$RUNNER_TEMP/message.txt"; fi
           if [ "$START_MODEL" = "failure" ]; then printf '\n%s' "The Arka Model job could NOT be started from here. Start it by hand: GitHub, Actions, Arka Model, Run workflow." >> "$RUNNER_TEMP/message.txt"; fi
           if [ "$START_CANDLES" = "failure" ]; then printf '\n%s' "The Intraday data job could not be started from here. Start it by hand: GitHub, Actions, Intraday data, Run workflow." >> "$RUNNER_TEMP/message.txt"; fi
           if [ "$START_MARKET" = "failure" ]; then printf '\n%s' "The Market data job could not be started from here. Start it by hand: GitHub, Actions, Market data, Run workflow." >> "$RUNNER_TEMP/message.txt"; fi
