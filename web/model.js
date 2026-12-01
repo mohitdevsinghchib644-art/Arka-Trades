@@ -10,7 +10,7 @@ const savedCap = () => { try { return +localStorage.getItem("arka_model_cap") ||
 export const modelDefaults = () => ({ d: undefined, err: "", C: null, cap: savedCap(), sym: "", list: "Long", per: "unseen", side: "long", busy: false, lsym: "", lid: "", lsort: "move", ic: {} });
 export async function load(force) {
   const M = S.md; if (M.busy || (M.d && !force)) return; M.busy = true;
-  try { const d = await api("/api/desk?f=model"); M.d = d && d.v >= 3 && d.books ? d : null; M.err = ""; } catch (e) { if (e.message !== "signed out") { M.err = e.message; M.d = null; } }
+  try { const d = await api("/api/desk?f=model" + (force ? "&fresh=1" : "")); M.d = d && d.v >= 3 && d.books ? d : null; M.err = ""; } catch (e) { if (e.message !== "signed out") { M.err = e.message; M.d = null; } }
   M.busy = false; paint();
   if (M.d && !M.C) api("/api/desk?f=mcharts").then((c) => { M.C = c || {}; paint(); }).catch(() => { M.C = {}; paint(); });
 }
@@ -147,7 +147,7 @@ function checks(d, mg) {                                    // one row a check: 
   const M = S.md, X = M.st && M.st.stage ? M.st : null, desk = isDesk(), st = mySet(), out = [], add = (s, t, dtl) => out.push({ s, t, d: dtl });
   const today = istDay(), m = istMin(), nx = nextSession(d.asof), tgt = X ? X.target : isTradingDay(today) && m < 930 ? today : nextSession(today), Y = d.day, R = Y && Y.rules, run = "GitHub, Actions, Arka Model, Run workflow (about 40 minutes)";
   { const fresh = nx >= tgt, pend = !fresh && (X && X.model ? !!X.model.pending : nx === today && m >= 930);
-    if (!fresh && !pend) add("bad", "Model file", `Its newest close is ${dshort(d.asof)}, too old for the plan of ${dshort(tgt)}. Nothing new opens until the Arka Model job has run: ${run}.`);
+    if (!fresh && !pend) add("bad", "Model file", `Its newest close is ${dshort(d.asof)}, too old for the plan of ${dshort(tgt)}. Nothing new opens until the Arka Model job has run: ${run}. If it has run and the date did not move, the F&O data for that day is missing: run "F&O data" first, then Arka Model. The 7:10 am Data check does both by itself.`);
     else if (rulesGap(R)) add("warn", "Model file", `Built before stage 38: ${rulesTxt(R)}. This site is built for ${rulesTxt(EXPECT)}. Run the job once: ${run}.`);
     else if (pend) add("wait", "Model file", `Tonight's run has not finished yet (8:50 pm, and again at 11:50 pm). The plan below is still the one for ${dshort(nx)}.`);
     else add("ok", "Model file", `From the close of ${dshort(d.asof)}${d.built ? ` · built ${whenIST(d.built)}` : ""}${R ? ` · ${rulesTxt(R)}` : ""}`); }
@@ -767,7 +767,7 @@ export function act(name, el) {
   if (name === "mdlall") { M.lall = !M.lall; return paint(); }
   if (name === "mdchart") { M.sym = v; S.fd.tab = "Charts"; window.scrollTo(0, 0); return paint(); }
   if (name === "mdck") { M.ckOpen = !(M.ckOpen ?? window.innerWidth >= 900); return paint(); }      // stage 39
-  if (name === "mdckre") { loadStatus(true); if (isDesk()) loadSet(true); return paint(); }
+  if (name === "mdckre") { loadStatus(true); if (isDesk()) loadSet(true); load(true); return paint(); }      // stage 44: the model file too, past every cache
   if (name === "mdlim") { M.sf = { ...(M.sf || {}), day_loss: +el.dataset.d || 0, week_loss: +el.dataset.w || 0 }; M.setOpen = true; M.smsg = "Filled in. Press Save to keep them."; return paint(); }
   if (name === "mdfe") { M.fe = M.fe === +v ? 0 : +v; return paint(); }
   if (name === "mdfx") { M.fe = 0; return paint(); }
