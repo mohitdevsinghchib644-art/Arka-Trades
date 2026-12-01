@@ -12,7 +12,8 @@
   },
   // Every minute from 8:30 am to 4:29 pm IST, Monday to Friday. The job itself only works between 9:16 am and 3:31 pm:
   // it saves snapshots of the F&O stocks and moves the paper-trade journal along (Supabase). It never places an order.
+  // Stage 45: two more, 7:15 am and 9:45 pm IST. They start GitHub's "Data check" job, because GitHub's own timers are sometimes skipped.
   "triggers": {
-    "crons": ["* 3-10 * * 1-5"]
+    "crons": ["* 3-10 * * 1-5", "45 1 * * 1-5", "15 16 * * 1-5"]
   }
 }
