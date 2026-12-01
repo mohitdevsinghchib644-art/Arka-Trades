@@ -1005,7 +1005,7 @@ def telegram_plan(out):
         L += ["", f"9:00-9:05 am · INTRADAY SHORTS · SELL · intraday (MIS) · market order in the pre-open · {len(Y['picks'])} stocks, each {('half of ' + frac_words(R.get('n')) + ' (bullish call: half size)') if half else frac_words(R.get('n'))} of the intraday capital",
               f"Stop: your fill + {R['stop_atr']} ATR · target: fill - {R['target_atr']} ATR · both from 9:20 · buy back by 3:05 pm (Dhan squares off at 3:10). The F&O ban does not apply to these cash trades."]
         for x in Y["picks"]:
-            L.append(f" {x['rank']:>2} {x['sym']} close {fm(x['close'])} · stop ~{fm(x.get('stop_at_close'))} (fill + {fm(x['atr'] * R['stop_atr'])}) · target ~{fm(x.get('target_at_close'))} (fill - {fm(x['atr'] * R['target_atr'])})")
+            L.append(f" Intraday {x['sym']} - CMP {fm(x['close'])} (close) - target {fm(x.get('target_at_close'))} - SL {fm(x.get('stop_at_close'))} - short · rank {x['rank']} · from your fill: SL + {fm(x['atr'] * R['stop_atr'])}, target - {fm(x['atr'] * R['target_atr'])}")      # stage 45: one line format for every alert
     for side, B in out["books"].items():
         by = {r["sym"]: r for r in B["ranked"]}; pk = [by[s_] for s_ in B["picks"] if s_ in by]
         if not pk: continue
@@ -1018,7 +1018,7 @@ def telegram_plan(out):
                   f"Stop: fill + {rl['stop_atr']} ATR · target: fill - {rl['target_atr']} ATR · out before 3:40 pm on session {rl['hold']} · stop re-entered every morning"]
         for x in pk:
             lot = (f" · lot {x['lot']} (Rs {x['lot_value'] / 1e5:.1f} lakh)" if x.get("lot") else "") + (f" · sell the {x['fut']['month']} future" if x.get("fut") else "")
-            L.append(f" {x['sym']} close {fm(x['close'])} · stop ~{fm(x['stop'])} · target ~{fm(x['target'])}{lot}")
+            L.append(f" Swing {x['sym']} - CMP {fm(x['close'])} (close) - target {fm(x['target'])} - SL {fm(x['stop'])} - {side}{lot}")
     ex = [p_["sym"] for p_ in out["books"]["long"]["positions"] if p_.get("exit_next")]
     if ex: L += ["", "9:00-9:05 am · SELL at the open (rank fell out of the top 80): " + ", ".join(ex)]
     last = [f"{p_['sym']} ({sd_})" for sd_, B_ in out["books"].items() for p_ in B_["positions"] if not p_.get("pending") and p_.get("left") == 1 and not p_.get("exit_next")]
