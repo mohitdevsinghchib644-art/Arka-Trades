@@ -1526,7 +1526,7 @@ const BRIEF_WF = "daily-brief.yml";
 // Stage 45: GitHub's own timers are best effort and were skipped twice on 1 Dec 2026 (the 7:10 am Data check and the 4:10 pm Intraday data).
 // Two Cloudflare cron triggers start GitHub's "Data check" job, which looks at the F&O data, the model file and the candles and restarts
 // whatever is behind. It starts one workflow and reads nothing; without the secret GH_ACTIONS_TOKEN it does nothing.
-export const BACKUP_CRONS = ["45 1 * * 1-5", "15 16 * * 1-5"];      // 07:15 and 21:45 IST, Monday to Friday (UTC in wrangler.jsonc)
+export const BACKUP_CRONS = ["45 1 * * MON-FRI", "15 16 * * MON-FRI", "45 1 * * 1-5", "15 16 * * 1-5"];      // stage 46: Cloudflare counts 1 as Sunday, so the days are written as names      // 07:15 and 21:45 IST, Monday to Friday (UTC in wrangler.jsonc)
 export async function backupCheck(env) {
   if (!env.GH_ACTIONS_TOKEN) return { ok: false, why: "GH_ACTIONS_TOKEN is not set" };
   const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO || REPO}/actions/workflows/data-check.yml/dispatches`, { method: "POST",
