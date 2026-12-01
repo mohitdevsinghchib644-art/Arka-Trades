@@ -973,6 +973,8 @@ export function hypTest(rows, key, sign) {
 }
 
 // ── what the alerts say ──
+// Stage 45: every trade line starts the same way: Intraday or Swing, the stock, the price (CMP), the target, the stop-loss (SL), long or short.
+export const tline = (kind, sym, cmp, target, stop, side, note = "") => ` ${kind === "day" ? "Intraday" : "Swing"} ${sym} - CMP ${fp(cmp)}${note ? ` (${note})` : ""} - target ${target != null ? fp(target) : "none"} - SL ${fp(stop)} - ${side}`;
 const halfOf = (L) => ((L.day && L.day.size) ?? 1) < 1;
 export function planAlert(L, S, today, gate, LS) {
   const D = L.day || {}, DR = D.rules || {}, R = L.rules || {}, RL = R.long || {}, RS = R.short || R, half = halfOf(L), pub = [], priv = [], n = L.nifty || {};
@@ -983,8 +985,8 @@ export function planAlert(L, S, today, gate, LS) {
   const dp = D.picks || [];
   if (dp.length && S.books.day !== false) {
     add("", ""); add(`INTRADAY SHORTS · SELL · intraday (MIS) · market order · ${half ? "half size (bullish call)" : `${DR.n === 5 ? "a fifth" : DR.n > 0 && DR.n !== 10 ? "1/" + DR.n : "a tenth"} of the intraday book each`}${gate && gate.day ? " · " + gateTxt(gate.day) : ""}`);
-    add(`Stop: your fill + ${DR.stop_atr} ATR${DR.target_atr ? ` · target: fill − ${DR.target_atr} ATR` : ""} · placed after 9:15 (exact prices at 9:16) · buy back by 3:05 pm`);
-    for (const x of dp) { const z = sizeOf(S, "day", x.close, x.atr, { half, sk: DR.stop_atr, n: DR.n }), base = ` ${x.rank} ${x.sym}${x.close ? ` · close ${fp(x.close)}` : ""} · stop fill + ${fo(DR.stop_atr * x.atr)}${DR.target_atr ? ` · target fill − ${fo(DR.target_atr * x.atr)}` : ""}`;
+    add(`Stop: your fill + ${DR.stop_atr} ATR${DR.target_atr ? ` · target: fill − ${DR.target_atr} ATR` : ""} · placed after 9:15 (exact prices at 9:16) · buy back by 3:05 pm · target and SL below are counted from yesterday's close`);
+    for (const x of dp) { const z = sizeOf(S, "day", x.close, x.atr, { half, sk: DR.stop_atr, n: DR.n }), v = lv(x.close, x.atr, -1, DR.stop_atr, DR.target_atr || 0), base = tline("day", x.sym, x.close, v.target, v.stop, "short", "close") + ` · rank ${x.rank} · from your fill: SL + ${fo(DR.stop_atr * x.atr)}${DR.target_atr ? `, target − ${fo(DR.target_atr * x.atr)}` : ""}`;
       if (z && z.qty > 0) money.day += z.margin; add(base, base + (z ? (z.qty > 0 ? ` · sell ${z.qty} (${fr(z.value)}, margin ${fr(z.margin)}, loss at stop ${fr(z.risk)})` : ` · ${z.note}`) : "")); }
   }
   const pk = L.picks || [], ex = L.exits_open || [], last = L.last_session || [];
@@ -992,13 +994,13 @@ export function planAlert(L, S, today, gate, LS) {
   if (longs.length && S.books.long !== false) {
     add("", ""); add(`SWING LONGS · BUY · delivery (CNC) · market order · a tenth of the swing-long book each${gate && gate.long ? " · " + gateTxt(gate.long) : ""}`);
     add(`Stop: fill − ${RL.stop_atr ?? R.stop_atr} ATR${RL.target_atr ? ` · target: fill + ${RL.target_atr} ATR` : ""} · sold at the next open once ranked outside the top ${RL.keep_rank} · at most ${RL.max_hold} sessions`);
-    for (const x of longs) { const z = sizeOf(S, "long", x.close, x.atr, { sk: RL.stop_atr ?? R.stop_atr }), base = ` ${x.sym}${x.close ? ` · close ${fp(x.close)}` : ""} · stop fill − ${fo((RL.stop_atr ?? R.stop_atr) * x.atr)}${RL.target_atr ? ` · target fill + ${fo(RL.target_atr * x.atr)}` : ""}`;
+    for (const x of longs) { const z = sizeOf(S, "long", x.close, x.atr, { sk: RL.stop_atr ?? R.stop_atr }), v = lv(x.close, x.atr, 1, RL.stop_atr ?? R.stop_atr, RL.target_atr || 0), base = tline("swing", x.sym, x.close, v.target, v.stop, "long", "close") + ` · from your fill: SL − ${fo((RL.stop_atr ?? R.stop_atr) * x.atr)}${RL.target_atr ? `, target + ${fo(RL.target_atr * x.atr)}` : ""}`;
       if (z && z.qty > 0) money.long += z.margin; add(base, base + (z ? (z.qty > 0 ? ` · buy ${z.qty} (${fr(z.value)}, loss at stop ${fr(z.risk)})` : ` · ${z.note}`) : "")); }
   }
   if (shorts.length && S.books.short !== false) {
     add("", ""); add(`SWING SHORTS · SELL · stock futures, whole lots · market order${gate && gate.short ? " · " + gateTxt(gate.short) : ""}`);
     add(`Stop: futures fill + ${RS.stop_atr} ATR · target: fill − ${RS.target_atr} ATR · bought back before 3:40 pm on session ${RS.hold}`);
-    for (const x of shorts) { const z = sizeOf(S, "short", x.close, x.atr, { lot: x.lot, sk: RS.stop_atr }), fut = x.fut ? `${x.fut.month} future` : "future", base = ` ${x.sym} ${fut}${x.lot ? ` · lot ${x.lot}${x.lot_value ? ` (${fl(x.lot_value)})` : ""}` : ""} · stop fill + ${fo(RS.stop_atr * x.atr)} · target fill − ${fo(RS.target_atr * x.atr)}`;
+    for (const x of shorts) { const z = sizeOf(S, "short", x.close, x.atr, { lot: x.lot, sk: RS.stop_atr }), fut = x.fut ? `${x.fut.month} future` : "future", v = lv(x.close, x.atr, -1, RS.stop_atr, RS.target_atr || 0), base = tline("swing", x.sym, x.close, v.target, v.stop, "short", "close") + ` · ${fut}${x.lot ? ` · lot ${x.lot}${x.lot_value ? ` (${fl(x.lot_value)})` : ""}` : ""} · from your futures fill: SL + ${fo(RS.stop_atr * x.atr)}, target − ${fo(RS.target_atr * x.atr)}`;
       if (z && z.lots > 0) money.short += z.margin; if (z && !z.lots) skipped.push(x.sym); add(base, base + (z ? (z.lots > 0 ? ` · sell ${z.lots} lot${z.lots > 1 ? "s" : ""} (margin ${fr(z.margin)}, loss at stop ${fr(z.risk)})` : ` · ${z.note}`) : "")); }
   }
   if (ex.length) { add("", ""); add(`SELL AT THE OPEN (swing longs ranked out of the top ${RL.keep_rank}): ${ex.join(", ")} · market order 9:00–9:05, all shares`); }
@@ -1017,21 +1019,21 @@ export function levelsAlert(rows, L, today, run) {
   if (!day.length && !sw.length) return null;
   const P = Object.fromEntries((L.picks || []).map((x) => [x.sym + "|" + x.side, x])), lines = [];
   const one = (r) => { const sg = r.side === "long" ? 1 : -1, ds = Math.abs(r.entry - r.stop), dt = r.target != null ? Math.abs(r.target - r.entry) : null, p = P[r.symbol + "|" + r.side];
-    return ` ${r.symbol}${r.kind === "swing" && r.side === "short" && p && p.fut ? ` (${p.fut.month} future)` : ""} · open ${fp(r.entry)} · stop ${fp(r.stop)} (fill ${sg > 0 ? "−" : "+"} ${fo(ds)})${dt != null ? ` · target ${fp(r.target)} (fill ${sg > 0 ? "+" : "−"} ${fo(dt)})` : ""}`; };
+    return tline(r.kind, r.symbol, r.entry, r.target, r.stop, r.side, "the open") + `${r.kind === "swing" && r.side === "short" && p && p.fut ? ` · ${p.fut.month} future` : ""} · from your fill: SL ${sg > 0 ? "−" : "+"} ${fo(ds)}${dt != null ? `, target ${sg > 0 ? "+" : "−"} ${fo(dt)}` : ""}`; };
   if (day.length) { lines.push("INTRADAY SHORTS · a buy stop-loss (SL-M) at the stop and a buy limit at the target:"); day.forEach((r) => lines.push(one(r))); }
-  if (sw.length) { if (lines.length) lines.push(""); lines.push("SWING TRADES · the same two orders; for futures keep the same distance from your futures fill:"); sw.forEach((r) => lines.push(one(r) + ` · swing ${r.side}`)); }
-  lines.push("", "If your fill was not the open, use the distances in brackets. When one of the two orders fills, cancel the other at once.");
+  if (sw.length) { if (lines.length) lines.push(""); lines.push("SWING TRADES · the same two orders; for futures keep the same distance from your futures fill:"); sw.forEach((r) => lines.push(one(r))); }
+  lines.push("", "If your fill was not the open, use the distances after the words from your fill. When one of the two orders fills, cancel the other at once.");
   return { key: today + "|levels|" + run, day: today, kind: "levels", level: "action", title: `ARKA · Stops and targets from today's open`, body: lines.join("\n") };
 }
 export function reenterAlert(rows, today) {      // open swing trades from earlier sessions: yesterday's stop orders expired (and the closing auction cancels them)
   const sw = rows.filter((r) => r.kind === "swing" && r.trade_date < today); if (!sw.length) return null;
   return { key: today + "|reenter", day: today, kind: "reenter", level: "action", title: `ARKA · Re-enter the stops of ${sw.length} open swing trade${sw.length > 1 ? "s" : ""}`,
-    body: sw.map((r) => ` ${r.symbol} swing ${r.side} · stop ${fp(r.stop)}${r.target != null ? ` · target ${fp(r.target)}` : ""} · session ${r.last_day === today ? r.days : r.days + 1} of ${r.hold}`).join("\n") + "\nStop-loss orders last one day. For futures, keep the same distance from your futures price." };
+    body: sw.map((r) => tline("swing", r.symbol, r.entry, r.target, r.stop, r.side, "entry") + ` · session ${r.last_day === today ? r.days : r.days + 1} of ${r.hold}`).join("\n") + "\nStop-loss orders last one day. For futures, keep the same distance from your futures price." };
 }
 export function hitAlert(r, why, exit, net, today) {
   const what = `${r.symbol} ${r.kind === "day" ? "intraday" : "swing"} ${r.side}`, other = why === "stop" ? "target" : "stop";
   return { key: `${today}|${why}|${r.symbol}|${r.kind}|${r.side}`, day: today, kind: why, level: why === "stop" ? "warn" : "info", title: `ARKA · ${why === "stop" ? "Stop" : "Target"} reached · ${what}`,
-    body: `Paper exit at ${fp(exit)} (${pct(net)} after costs). If your ${why} order filled, cancel the ${other} order now. If it did not fill, close at market.` };
+    body: tline(r.kind, r.symbol, exit, r.target, r.stop, r.side).trim() + `\nPaper exit at ${fp(exit)} (${pct(net)} after costs). If your ${why} order filled, cancel the ${other} order now. If it did not fill, close at market.` };
 }
 
 // ── Stage 39: loss lines, the check before the open, the fills log and data-job warnings. None of it changes a signal, a stop or a target. ──
@@ -1453,7 +1455,7 @@ async function repoFile(env, ctx, path, ttl = 600, branch = "main", fresh = fals
   const cache = typeof caches !== "undefined" && caches.default, key = new Request(url);
   if (cache && !fresh) { const hit = await cache.match(key); if (hit) return hit.text(); }
   const r = await fetch(fresh ? `${url}?t=${Date.now()}` : url, { headers: { "user-agent": UA }, ...(fresh ? { cf: { cacheTtl: 0 } } : {}) });
-  if (!r.ok) return null;
+  if (!r.ok) { if (fresh && cache) { const hit = await cache.match(key); if (hit) return hit.text(); } return null; }      // a fresh read that fails falls back to the stored copy
   const text = await r.text();
   if (cache) { const put = cache.put(key, new Response(text, { headers: { "cache-control": `max-age=${ttl}` } })); ctx && ctx.waitUntil ? ctx.waitUntil(put) : await put; }
   return text;
@@ -1521,6 +1523,16 @@ async function market(env, ctx, url) {
 // share) and the files the morning job saves in the repo (arka_data/brief/<day>.json, index.json, latest.json). Supabase wins for a day
 // in both, as in daily_brief.Store. "Write now / again" starts the morning job on GitHub (write only, no Telegram): secret GH_ACTIONS_TOKEN.
 const BRIEF_WF = "daily-brief.yml";
+// Stage 45: GitHub's own timers are best effort and were skipped twice on 1 Dec 2026 (the 7:10 am Data check and the 4:10 pm Intraday data).
+// Two Cloudflare cron triggers start GitHub's "Data check" job, which looks at the F&O data, the model file and the candles and restarts
+// whatever is behind. It starts one workflow and reads nothing; without the secret GH_ACTIONS_TOKEN it does nothing.
+export const BACKUP_CRONS = ["45 1 * * 1-5", "15 16 * * 1-5"];      // 07:15 and 21:45 IST, Monday to Friday (UTC in wrangler.jsonc)
+export async function backupCheck(env) {
+  if (!env.GH_ACTIONS_TOKEN) return { ok: false, why: "GH_ACTIONS_TOKEN is not set" };
+  const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO || REPO}/actions/workflows/data-check.yml/dispatches`, { method: "POST",
+    headers: { authorization: `Bearer ${env.GH_ACTIONS_TOKEN}`, accept: "application/vnd.github+json", "user-agent": UA, "x-github-api-version": "2022-11-28", "content-type": "application/json" }, body: JSON.stringify({ ref: "main" }) });
+  return { ok: r.status === 204, status: r.status };
+}
 async function briefText(env, ctx, path, fresh) {             // fresh: straight from GitHub (right after the job ran), else the 5-minute copy
   if (fresh && env.GH_ACTIONS_TOKEN) {
     const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO || REPO}/contents/${path}?ref=main`, { headers: { authorization: `Bearer ${env.GH_ACTIONS_TOKEN}`, accept: "application/vnd.github.raw+json", "user-agent": UA, "x-github-api-version": "2022-11-28" } });
@@ -1775,7 +1787,9 @@ async function arkaStore(env, ctx, request, url) {
 }
 
 export default {
-  async scheduled(event, env, ctx) { ctx.waitUntil(cronTick(env, ctx).catch(() => null)); },      // the cron trigger: snapshots and the paper-trade journal
+  async scheduled(event, env, ctx) {
+    if (BACKUP_CRONS.includes(event && event.cron)) { ctx.waitUntil(backupCheck(env).catch(() => null)); return; }      // stage 45: 7:15 am and 9:45 pm IST
+    ctx.waitUntil(cronTick(env, ctx).catch(() => null)); },      // the cron trigger: snapshots and the paper-trade journal
   async fetch(request, env, ctx) {
     const url = new URL(request.url), p = url.pathname;
     if (!p.startsWith("/api/")) return env.ASSETS ? env.ASSETS.fetch(request) : fail(404, "Not found.");
