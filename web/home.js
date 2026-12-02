@@ -3,7 +3,7 @@
 //   · leadership (sectors, movers, rotation, NIFTY 50 heatmap) · world and macro · calendar.
 // Numbers follow home_page.py exactly (checks, pivots, breadth, VIX words, stop tags). On a phone, a bar of section
 // buttons stays at the top so any part of the page is one tap away.
-import { S, api, paint, esc, num, nice, todayStr, need, ordersOf } from "./app.js";
+import { S, api, paint, esc, num, nice, todayStr, need, ordersOf, isAdmin } from "./app.js";
 import { lineChart, resetCharts } from "./charts.js";
 import * as PFV from "./portfolio.js";
 
@@ -388,7 +388,8 @@ export function page() {
   const bookWait = S.pf.loaded && S.pf.lots.length && S.pf.histState !== "ready";
   const upN = SECT.map(([l]) => M["SEC::" + l]).filter((m) => m && ok(m.chg)), up = upN.filter((m) => m.chg > 0.05).length;
   const [rotR, rotB] = rotation(M), hasBook = holds.length || S.wl.rows.length || bookWait;
-  const book = bookWait ? `<div class="hm-g c75">${card("Holdings", "", '<div class="sk" style="height:180px;border-radius:12px"></div>', "", true)}${watchCard()}</div>`
+  const book = !isAdmin() ? (S.wl.rows.length ? `<div class="hm-g">${watchCard()}</div>` : `<div class="hm-c"><div class="hm-empty" style="padding:16px"><b>Make this page yours.</b> Add the stocks you are stalking in Watchlist: their prices then sit at the top of this page.</div></div>`)
+    : bookWait ? `<div class="hm-g c75">${card("Holdings", "", '<div class="sk" style="height:180px;border-radius:12px"></div>', "", true)}${watchCard()}</div>`
     : hasBook ? `<div class="hm-g c75">${holdingsCard(holds, realised)}${watchCard()}</div>`
     : `<div class="hm-c"><div class="hm-empty" style="padding:16px"><b>Make this page yours.</b> Add your buys in Portfolio and the stocks you are stalking in Watchlist: your profit for the day, stops and prices then sit at the top of this page.</div></div>`;
   const nav = `<nav class="hm-nav only-m" aria-label="Home sections">${SECTIONS.map(([id, t]) => `<button class="${id === (S.hm.sec || SECTIONS[0][0]) ? "on" : ""}" data-act="hmgo" data-v="${id}">${t}</button>`).join("")}</nav>`;

@@ -1232,3 +1232,12 @@ button.md-sc{cursor:pointer} button.md-sc:hover{background:var(--s2)}
 @media (max-width:899px){ .md h2,.rg h2{flex-direction:column;align-items:flex-start;gap:2px} .md h2 span,.rg h2 span{text-align:left} }
 .ed-sz th{white-space:normal;vertical-align:bottom} .ed-sz td:first-child{white-space:nowrap}
 .rg-three{grid-template-columns:repeat(3,minmax(0,1fr))} .rg-ev td small{display:block;font-size:11.5px;color:var(--tx3);margin-top:2px} @media (max-width:899px){.rg-three{grid-template-columns:1fr}}
+/* stage 48: the desk Portfolio */
+.pf-acct{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end} .pf-acct .f{flex:1 1 200px;margin:0} .pf-acct .err{flex-basis:100%;font-size:12.5px;color:var(--dn)} .pf-acct .err:empty{display:none}
+.pf-mvs{display:grid;gap:4px;margin-top:10px;border-left:3px solid var(--amber)} .pf-mvs>b{font-size:13.5px} .pf-mvs>span{font-size:13px;color:var(--tx2);line-height:1.55}
+.pf-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin-left:6px;padding:0 5px;border-radius:999px;background:var(--dn);color:#fff;font-size:11px;font-style:normal;font-weight:700}
+.seg button.on .pf-badge{background:var(--dn);color:#fff}
+.pf .fl b .lnk{font:inherit;color:inherit} .pf .fl b .lnk:hover{color:var(--amber)}
+.pf-art b{display:block;font-size:13.5px;font-weight:600;line-height:1.45} .pf-art small{display:block;font-size:12px;color:var(--tx3);margin-top:3px}
+.pf .tb td:last-child .chip{display:flex;width:max-content;margin:2px 0} .pf .tb td:last-child{min-width:0}
+.pf .only-m .row small.pf-m2{white-space:normal;margin-top:1px}

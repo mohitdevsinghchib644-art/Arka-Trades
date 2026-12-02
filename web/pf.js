@@ -174,6 +174,8 @@ export function tech(h) {                                  // h: {d, c, h, l, v}
                 sma50: n >= 50 ? mean(c.slice(-50)) : null, sma200: n >= 200 ? mean(c.slice(-200)) : null, lo10: Math.min(...lo.slice(-10)), hi20: Math.max(...hi.slice(-20)),
                 dates: d.slice(-260), highs: hi.slice(-260), relVol: null };
   if (h.v && n >= 21) { const v = keep.map((i) => h.v[i] || 0), avg = mean(v.slice(-21, -1)); out.relVol = avg ? v[n - 1] / avg : null; }
+  if (n >= 21) { const lr = []; for (let i = n - 20; i < n; i++) if (c[i - 1] > 0 && c[i] > 0) lr.push(Math.log(c[i] / c[i - 1])); out.sd20 = lr.length >= 15 ? Math.sqrt(sum(lr.map((x) => (x - mean(lr)) ** 2)) / (lr.length - 1)) : null; }   // stage 48: daily volatility for the expected range
+  if (h.v && n >= 20) { const v = keep.map((i) => h.v[i] || 0); out.adv20 = mean(v.slice(-20)); out.val20 = mean(v.slice(-20).map((x, k) => x * c[n - 20 + k])); }      // shares and rupees traded a day
   return out;
 }
 export function chandelier(t, since, mult = 3) {            // highest high since the buy, minus 3 x ATR
@@ -202,24 +204,7 @@ export function groupBy(holds, key) {
   const total = sum(Object.values(agg).map((a) => a.value));
   return Object.values(agg).map((a) => ({ ...a, pnl: a.value - a.investedV, pnlPct: a.investedV ? (a.value / a.investedV - 1) * 100 : null, weight: total ? (a.value / total) * 100 : 0 })).sort((a, b) => b.value - a.value);
 }
-// ── market-cap mix and value-weighted fundamentals (portfolio_page.mcap_split / weighted_fundamentals) ──
-export const LARGE_CAP_CR = 100000, MID_CAP_CR = 30000;          // approximate AMFI buckets (₹ crore)
-export function mcapSplit(holds) {
-  const b = { "Large cap": 0, "Mid cap": 0, "Small cap": 0, Unknown: 0 };
-  for (const h of holds) { if (h.value == null) continue; const m = h.mcap; b[m == null ? "Unknown" : m >= LARGE_CAP_CR ? "Large cap" : m >= MID_CAP_CR ? "Mid cap" : "Small cap"] += h.value; }
-  const tot = sum(Object.values(b));
-  return Object.entries(b).map(([name, value]) => ({ name, value, weight: tot ? (value / tot) * 100 : 0 }));
-}
-export function weightedFundamentals(holds) {
-  const tot = sum(holds.filter((h) => h.value != null).map((h) => h.value));
-  const wavg = (k) => { let num = 0, den = 0; for (const h of holds) { const v = h[k]; if (h.value == null || v == null) continue; num += h.value * v; den += h.value; } return [den ? num / den : null, tot ? (den / tot) * 100 : 0]; };
-  let inv = 0, den = 0; for (const h of holds) { if (h.value == null || h.pe == null || h.pe <= 0) continue; inv += h.value / h.pe; den += h.value; }
-  const out = { pe: [inv ? den / inv : null, tot ? (den / tot) * 100 : 0] };
-  for (const k of ["roe", "roce", "dy"]) out[k] = wavg(k);
-  const fw = holds.filter((h) => h.fscore && h.value && h.fscore[1]).map((h) => [h.fscore[0] / h.fscore[1], h.value]);
-  out.fscore = fw.length ? (sum(fw.map(([a, b]) => a * b)) / sum(fw.map(([, b]) => b))) * 100 : null;
-  return out;
-}
+// ── news tone and the basic risk numbers ──
 export const newsTone = (arts) => (arts && arts.length ? sum(arts.map((a) => a.score || 0)) / arts.length : null);   // portfolio_page._news_tone
 const variance = (a) => { const m = mean(a); return sum(a.map((x) => (x - m) ** 2)) / (a.length - 1); };
 const cov = (a, b) => { const ma = mean(a), mb = mean(b); return sum(a.map((x, i) => (x - ma) * (b[i] - mb))) / (a.length - 1); };
@@ -264,17 +249,6 @@ export function riskMetrics(holds, closes, nifty) {
   }
   return out;
 }
-export function diversificationScore(conc, sectors, risk) {
-  if (!conc) return null;
-  const known = sectors.filter((s) => s.name !== "Unclassified");
-  let pen = Math.min(30, Math.max(0, conc.top1 - 10) * 1.2);
-  if (known.length) pen += Math.min(30, Math.max(0, known[0].weight - 25) * 1.0);
-  pen += Math.min(25, Math.max(0, 10 - (conc.effN || 1)) * 3);
-  if (risk && risk.avgCorr != null) pen += Math.min(15, Math.max(0, risk.avgCorr - 0.5) * 60);
-  return Math.round(Math.max(0, 100 - pen));               // note: Python rounds halves to even; a x.5 score can differ by one
-}
-
-// ── tax and the trade journal ──
 export function taxSummary(realised, rates = TAX_DEFAULTS) { // Indian listed-equity capital gains by financial year (no surcharge, no carry-forward)
   const by = {};
   for (const r of realised) {
@@ -301,103 +275,13 @@ export function journal(realised) {                        // each matched buy i
   for (const x of tr.slice().sort((a, b) => cmp(a.sellDate || "", b.sellDate || ""))) { streak = x.gain <= 0 ? streak + 1 : 0; worst = Math.max(worst, streak); }
   const months = {};
   for (const x of tr) if (x.sellDate) { const k = x.sellDate.slice(0, 7), m = (months[k] = months[k] || [0, 0, 0]); m[0]++; m[1] += x.gain > 0 ? 1 : 0; m[2] += x.gain; }
-  return { n: tr.length, win: (wins.length / tr.length) * 100, avgWin: aw, avgLoss: al, payoff: al ? aw / Math.abs(al) : null, exp: mean(rets), pf: gl > 0 ? gw / gl : null,
+  const B = [[-Infinity, -10, "Below −10%"], [-10, -5, "−10 to −5%"], [-5, 0, "−5 to 0%"], [0, 5, "0 to +5%"], [5, 10, "+5 to +10%"], [10, 20, "+10 to +20%"], [20, Infinity, "Above +20%"]];
+  const buckets = B.map(([lo, hi, l]) => ({ l, n: rets.filter((r) => r > lo && r <= hi).length, sum: sum(tr.filter((_, i) => rets[i] > lo && rets[i] <= hi).map((x) => x.gain)) }));
+  return { buckets, n: tr.length, win: (wins.length / tr.length) * 100, avgWin: aw, avgLoss: al, payoff: al ? aw / Math.abs(al) : null, exp: mean(rets), pf: gl > 0 ? gw / gl : null,
            daysWin: days(wins), daysLoss: days(loss), best: Math.max(...rets), worst: Math.min(...rets), streak: worst, net: gw - gl, months };
 }
 
-// ── what needs attention (the checks that need no fundamentals or news) ──
-export function flags(holds, T, conc, sectors, risk, problems, X = {}) {
-  const out = [], add = (level, title, detail) => out.push({ level, title, detail }), n = T.n, weighted = holds.filter((h) => h.weight);
-  if (conc && weighted.length) {
-    const top = weighted.reduce((m, h) => (h.weight > m.weight ? h : m)), t = `${top.sym} is ${top.weight.toFixed(1)}% of the portfolio`;
-    if (conc.top1 > 25) add("alert", "Single-stock concentration", t + ". One stock this large can dominate your results. Check this is intentional.");
-    else if (conc.top1 > 15) add("watch", "Large top position", t + ". Comfortable for high-conviction ideas, but worth a periodic review.");
-    else add("ok", "Position sizing looks balanced", t + ", so no single stock dominates.");
-    if (conc.top5 > 70 && n > 5) add("watch", "Top-5 heavy", `Your five largest positions make up ${conc.top5.toFixed(0)}% of the value.`);
-    if (n >= 5 && conc.effN && conc.effN < 0.5 * n) add("watch", "Lopsided weights", `You hold ${n} stocks but they behave like about ${conc.effN.toFixed(1)} equal-sized positions.`);
-  }
-  if (n < 5) add("alert", "Very few holdings", `Only ${n} stock${n !== 1 ? "s" : ""}. Company-specific events will move the whole portfolio.`);
-  else if (n < 10) add("watch", "Compact portfolio", `${n} holdings. Fine if deliberate; spread across sectors matters more at this size.`);
-  else if (n > 30) add("info", "Many holdings", `${n} stocks can be hard to track closely; small positions barely move results.`);
-  const known = sectors.filter((s) => s.name !== "Unclassified");
-  if (known.length) {
-    const s0 = known[0], t = `${s0.name} is ${s0.weight.toFixed(1)}% of the portfolio (${s0.n} stock${s0.n !== 1 ? "s" : ""})`;
-    if (s0.weight > 40) add("alert", "Sector concentration", t + ". A sector-wide event would hit most of your money at once.");
-    else if (s0.weight > 30) add("watch", "Sector tilt", t + ". Not necessarily wrong, just a deliberate bet to be aware of.");
-    else add("ok", "Sector spread looks healthy", t + ", your largest sector.");
-  }
-  const weak = known.filter((s) => ["Weakening", "Lagging"].includes(s.stage) && s.weight >= 10);
-  if (weak.length) add("watch", "Money rotating out of your sectors", weak.slice(0, 4).map((s) => `${s.name} ${s.weight.toFixed(0)}% (${s.stage})`).join("; ") + ", per Money flow.");
-  const unk = holds.filter((h) => h.sector === "Unclassified").map((h) => h.sym);
-  if (unk.length) add("info", "Sector not known", "Could not classify: " + unk.slice(0, 8).join(", ") + (unk.length > 8 ? " …" : "") + ".");
-  const small = (X.mcap || []).find((m) => m.name === "Small cap");
-  if (small && small.weight > 40) add("watch", "Small-cap heavy", `${small.weight.toFixed(0)}% of value is in small caps, which are typically more volatile and less liquid.`);
-  const hit = holds.filter((h) => h.slHit).map((h) => h.sym);
-  if (hit.length) add("alert", "Stop-loss breached", "Price is at or below your stop-loss for: " + hit.join(", ") + ".");
-  const totV = T.val || 0, uncovered = sum(holds.filter((h) => h.value && h.sl == null).map((h) => h.value));
-  if (totV && uncovered / totV > 0.5 && holds.some((h) => h.sl != null)) add("info", "Stops on part of the portfolio", `${((uncovered / totV) * 100).toFixed(0)}% of value has no stop-loss set.`);
-  if (risk) {
-    if (risk.topPair && risk.topPair[2] > 0.8) add("watch", "Highly correlated pair", `${risk.topPair[0]} and ${risk.topPair[1]} have moved almost together (correlation ${risk.topPair[2].toFixed(2)}).`);
-    if (risk.avgCorr != null && risk.avgCorr > 0.6) add("watch", "Holdings move together", `Average correlation between your top holdings is ${risk.avgCorr.toFixed(2)}.`);
-    if (risk.mdd < -25) add("watch", "Deep drawdown", `At today's weights the portfolio fell ${Math.abs(risk.mdd).toFixed(0)}% peak-to-trough in the last year.`);
-    if (risk.beta != null && risk.beta > 1.3) add("watch", "High market sensitivity", `Beta vs NIFTY 50 is ${risk.beta.toFixed(2)}: expect larger swings than the index.`);
-    else if (risk.beta != null && risk.beta < 0.7) add("info", "Defensive profile", `Beta vs NIFTY 50 is ${risk.beta.toFixed(2)}: the portfolio moves less than the index.`);
-  }
-  const losers = holds.filter((h) => h.pnlPct != null && h.pnlPct <= -20).sort((a, b) => a.pnlPct - b.pnlPct);
-  if (losers.length) add("watch", "Deep losers", `${losers.length} position${losers.length !== 1 ? "s are" : " is"} down 20% or more: ` + losers.slice(0, 5).map((h) => `${h.sym} (${h.pnlPct.toFixed(0)}%)`).join(", ") + ".");
-  const lowq = holds.filter((h) => h.fscore && h.fscore[1] >= 6 && h.fscore[0] / h.fscore[1] < 0.45).map((h) => `${h.sym} (${h.fscore[0]}/${h.fscore[1]})`);
-  if (lowq.length) add("info", "Weak quality scores", "Piotroski-style score below 45%: " + lowq.slice(0, 6).join(", ") + ". See the stock's Research → HC.");
-  const negn = holds.filter((h) => h.tone != null && h.tone <= -1 && h.newsN >= 2).map((h) => h.sym);
-  if (negn.length) add("watch", "Negative news flow", `Mostly negative headlines in the last ${X.daysLabel || "24 hours"} for: ` + negn.slice(0, 6).join(", ") + ".");
-  if (T.nValid < n) add("watch", "Missing prices", `${n - T.nValid} holding(s) have no live price and are excluded from totals.`);
-  if (problems && problems.length) add("alert", "Transaction data needs attention", problems[0] + (problems.length > 1 ? ` (+${problems.length - 1} more, see Transactions)` : ""));
-  const adj = holds.filter((h) => h.splitAdj).map((h) => h.sym);
-  if (adj.length) add("info", "Adjusted for splits / bonus", "Quantities and buy prices adjusted automatically for: " + adj.slice(0, 8).join(", ") + ".");
-  const order = { alert: 0, watch: 1, info: 2, ok: 3 };
-  return out.sort((a, b) => order[a.level] - order[b.level]);
-}
-
-// ── rebalance, tax preview, stress ──
-export const REB_DEFAULTS = { maxStock: 15, maxSector: 30, redeploy: true, cash: 0 };
-export function rebalancePlan(holds, rules) {              // trim what is above the caps; optionally put the freed cash into holdings with room
-  const H = holds.filter((h) => h.value && h.ltp);
-  if (!H.length) return { rows: [], left: 0 };
-  const cashNew = Math.max(0, +rules.cash || 0), total = sum(H.map((h) => h.value)) + cashNew, capS = rules.maxStock / 100, capSec = rules.maxSector / 100;
-  const tgt = Object.fromEntries(H.map((h) => [h.sym, h.value])), sec = Object.fromEntries(H.map((h) => [h.sym, h.sector])), U = "Unclassified";
-  for (let i = 0; i < 60; i++) {
-    let changed = false;
-    for (const s in tgt) if (tgt[s] > capS * total + 1e-6) { tgt[s] = capS * total; changed = true; }
-    const sums = {};
-    for (const s in tgt) if (sec[s] !== U) sums[sec[s]] = (sums[sec[s]] || 0) + tgt[s];
-    for (const name in sums) if (sums[name] > capSec * total + 1e-6) { const k = (capSec * total) / sums[name]; for (const s in tgt) if (sec[s] === name) tgt[s] *= k; changed = true; }
-    if (!changed) break;
-  }
-  let pool = total - sum(Object.values(tgt));
-  if (rules.redeploy) for (let i = 0; i < 60; i++) {
-    if (pool <= 1) break;
-    const sums = {}, room = {};
-    for (const s in tgt) sums[sec[s]] = (sums[sec[s]] || 0) + tgt[s];
-    for (const s in tgt) { const r1 = capS * total - tgt[s], r2 = sec[s] !== U ? capSec * total - sums[sec[s]] : r1, r = Math.min(r1, r2); if (r > 1) room[s] = r; }
-    if (!Object.keys(room).length) break;
-    const base = sum(Object.keys(room).map((s) => tgt[s])) || 1; let given = 0;
-    for (const s in room) { const add = Math.min(room[s], (pool * tgt[s]) / base); tgt[s] += add; given += add; }
-    pool -= given;
-    if (given < 1) break;
-  }
-  const rows = [];
-  for (const h of H) {
-    const dv = tgt[h.sym] - h.value; let q = dv > 0 ? Math.floor(Math.abs(dv) / h.ltp) : Math.ceil(Math.abs(dv) / h.ltp);
-    if (dv < 0) q = Math.min(q, Math.floor(h.qty));
-    if (q >= 1 && Math.abs(dv) >= Math.max(500, 0.002 * total))
-      rows.push({ sym: h.sym, sector: h.sector, nowW: (h.value / total) * 100, newW: ((h.value + (dv > 0 ? q : -q) * h.ltp) / total) * 100, action: dv > 0 ? "BUY" : "SELL", qty: q, amount: q * h.ltp, ltp: h.ltp, h });
-  }
-  return { rows: rows.sort((a, b) => (a.action !== "SELL") - (b.action !== "SELL") || b.amount - a.amount), left: pool };
-}
-export function fifoPreview(h, qty, price, today) {         // gain, split short and long term, if qty shares were sold today
-  let rem = qty, st = 0, lt = 0;
-  for (const l of h.lots) { if (rem <= 1e-9) break; const take = Math.min(l.open, rem), g = take * (price - l.price); if (l.date && today > addMonths(l.date, 12)) lt += g; else st += g; rem -= take; }
-  return { st, lt };
-}
+// ── tax by term, stress ──
 export function unrealisedByTerm(alots, quotes, today) {
   let st = 0, lt = 0; const soon = [];
   for (const l of alots) {
@@ -442,3 +326,79 @@ export function contributions(holds, realised, divs) {      // unrealised + real
   for (const d of divs) c[d.sym] = (c[d.sym] || 0) + d.amount;
   return Object.entries(c).sort((a, b) => b[1] - a[1]);
 }
+
+// ── stage 48: the desk's risk maths (Bloomberg PORT / bank risk style). Pure functions on daily closes ──
+const at = (d, c, day) => { let lo = 0, hi = d.length; while (lo < hi) { const m = (lo + hi) >> 1; if (d[m] <= day) lo = m + 1; else hi = m; } for (let i = lo - 1; i >= 0; i--) if (c[i] != null) return [d[i], c[i]]; return null; };   // last close on or before a day
+export function deskRisk(holds, hist, nifty, n = 252) {
+  // hist[sym] = {d, c, v}. Returns per-stock risk share, VaR / expected shortfall, beta-adjusted exposure, groups that move together, liquidity and the factor profile.
+  const H = holds.filter((h) => h.value > 0 && hist[h.sym] && hist[h.sym].d && hist[h.sym].d.length > 60);
+  if (!H.length) return null;
+  const syms = H.map((h) => h.sym), val = sum(H.map((h) => h.value)), w = H.map((h) => h.value / val);
+  const days = [...new Set(syms.flatMap((s) => hist[s].d))].sort().slice(-(n + 1));
+  const R = syms.map((s) => { const m = new Map(hist[s].d.map((d, i) => [d, hist[s].c[i]])); let last = null; const px = days.map((d) => { const v = m.get(d); if (v != null) last = v; return last; });
+    return px.slice(1).map((x, i) => (x != null && px[i] != null && px[i] > 0 ? x / px[i] - 1 : null)); });
+  const T = days.length - 1; if (T < 60) return null;
+  const port = []; for (let t = 0; t < T; t++) { let ws = 0, v = 0; R.forEach((r, i) => { if (r[t] != null) { ws += w[i]; v += w[i] * r[t]; } }); port.push(ws > 0 ? v / ws : 0); }
+  const k = syms.length, Z = R.map((r) => r.map((x) => (x == null ? 0 : x))), mu = Z.map(mean);
+  const S2 = Array.from({ length: k }, (_, i) => Array.from({ length: k }, (_, j) => sum(Z[i].map((x, t) => (x - mu[i]) * (Z[j][t] - mu[j]))) / (T - 1)));
+  const Sw = S2.map((row) => sum(row.map((x, j) => x * w[j]))), pv = sum(Sw.map((x, i) => x * w[i])), pvol = Math.sqrt(Math.max(pv, 0));
+  const sorted = port.slice().sort((a, b) => a - b), tail = (p) => sorted.slice(0, Math.max(1, Math.floor(sorted.length * p)));
+  const out = { days: T, val, vol: pvol * Math.sqrt(252) * 100, var95: -percentile(port, 5) * val, var99: -percentile(port, 1) * val, es95: -mean(tail(0.05)) * val, es99: -mean(tail(0.01)) * val, rows: [], groups: [], beta: null, betaExp: null };
+  const nr = new Map(); if (nifty && nifty.d) for (let i = 1; i < nifty.d.length; i++) if (nifty.c[i] != null && nifty.c[i - 1]) nr.set(nifty.d[i], nifty.c[i] / nifty.c[i - 1] - 1);
+  const rd = days.slice(1), beta = (r) => { const a = [], b = []; rd.forEach((d, t) => { if (r[t] != null && nr.has(d)) { a.push(r[t]); b.push(nr.get(d)); } }); return a.length >= 60 && variance(b) > 0 ? cov(a, b) / variance(b) : null; };
+  const nifC = nifty && nifty.d ? nifty.c.filter((x) => x != null) : [];
+  H.forEach((h, i) => { const r = R[i].filter((x) => x != null), hs = hist[h.sym], c = hs.c.filter((x) => x != null), nC = c.length, t = h.tech || {};
+    const b = beta(R[i]), adv = t.adv20 || null, exitDays = adv ? h.qty / (0.2 * adv) : null, ofVol = adv ? (h.qty / adv) * 100 : null;
+    out.rows.push({ sym: h.sym, sector: h.sector, value: h.value, weight: w[i] * 100, riskShare: pv > 0 ? ((w[i] * Sw[i]) / pv) * 100 : null, vol: r.length > 20 ? Math.sqrt(variance(r)) * Math.sqrt(252) * 100 : null,
+      beta: b, mom: nC > 252 ? (c[nC - 22] / c[nC - 253] - 1) * 100 : null, val20: t.val20 || null, exitDays, ofVol }); });
+  const bs = out.rows.filter((r) => r.beta != null); out.beta = bs.length ? sum(bs.map((r) => r.beta * r.value)) / sum(bs.map((r) => r.value)) : null;
+  out.betaExp = bs.length ? sum(out.rows.map((r) => r.value * (r.beta ?? 1))) : null;
+  out.divRatio = pvol > 0 ? sum(out.rows.map((r, i) => w[i] * (r.vol || 0) / 100 / Math.sqrt(252))) / pvol : null;     // above 1: the stocks offset each other
+  // groups that move together: link every pair with a correlation of 0.6 or more over the window
+  const par = syms.map((_, i) => i), find = (x) => (par[x] === x ? x : (par[x] = find(par[x])));
+  for (let i = 0; i < k; i++) for (let j = i + 1; j < k; j++) { const a = [], b = []; for (let t = 0; t < T; t++) if (R[i][t] != null && R[j][t] != null) { a.push(R[i][t]); b.push(R[j][t]); }
+    if (a.length >= 60 && variance(a) > 0 && variance(b) > 0 && cov(a, b) / Math.sqrt(variance(a) * variance(b)) >= 0.6) par[find(i)] = find(j); }
+  const g = {}; syms.forEach((s, i) => { (g[find(i)] = g[find(i)] || []).push(i); });
+  out.groups = Object.values(g).filter((x) => x.length > 1).map((x) => ({ syms: x.map((i) => syms[i]), weight: sum(x.map((i) => w[i])) * 100 })).sort((a, b) => b.weight - a.weight);
+  // the factor profile: value-weighted, against NIFTY 50 on the same measures
+  const wavg = (key) => { const ok = out.rows.filter((r) => r[key] != null); return ok.length ? sum(ok.map((r) => r[key] * r.value)) / sum(ok.map((r) => r.value)) : null; };
+  const nlr = []; for (let i = Math.max(1, nifC.length - 252); i < nifC.length; i++) nlr.push(nifC[i] / nifC[i - 1] - 1);
+  out.factors = { mom: [wavg("mom"), nifC.length > 252 ? (nifC[nifC.length - 22] / nifC[nifC.length - 253] - 1) * 100 : null], vol: [wavg("vol"), nlr.length > 60 ? Math.sqrt(variance(nlr)) * Math.sqrt(252) * 100 : null],
+                  beta: [out.beta, 1], size: [(() => { const ok = out.rows.filter((r) => r.val20); return ok.length ? Math.exp(sum(ok.map((r) => Math.log(r.val20) * r.value)) / sum(ok.map((r) => r.value))) : null; })(), null] };
+  out.rows.sort((a, b) => (b.riskShare ?? -1) - (a.riskShare ?? -1));
+  return out;
+}
+export const SCENARIOS = [["Covid crash", "2020-02-19", "2020-03-23"], ["War sell-off", "2022-01-17", "2022-03-07"], ["Election result day", "2024-06-03", "2024-06-04"],
+  ["Autumn 2024 fall", "2024-09-26", "2025-03-04"], ["Tariff shock", "2025-04-02", "2025-04-07"]];
+export function replay(holds, hist, nifty, betas) {         // each past crash on today's holdings: the stock's own move where it was listed then, otherwise its beta times NIFTY's move
+  if (!nifty || !nifty.d || !nifty.d.length) return [];
+  const out = [];
+  for (const [name, a, b] of SCENARIOS) {
+    const n0 = at(nifty.d, nifty.c, a), n1 = at(nifty.d, nifty.c, b); if (!n0 || !n1 || ts(a) - ts(n0[0]) > 7 * DAY) continue;
+    const m = n1[1] / n0[1] - 1; let imp = 0, act = 0, est = 0, worst = null;
+    for (const h of holds) { if (!h.value) continue; const x = hist[h.sym], p0 = x && x.d ? at(x.d, x.c, a) : null, p1 = x && x.d ? at(x.d, x.c, b) : null;
+      const own = p0 && p1 && ts(a) - ts(p0[0]) <= 7 * DAY && p0[1] > 0, mv = own ? p1[1] / p0[1] - 1 : (betas[h.sym] ?? 1) * m, e = h.value * mv;
+      imp += e; own ? act++ : est++; if (!worst || e < worst.e) worst = { sym: h.sym, e, mv }; }
+    out.push({ name, from: a, to: b, nifty: m * 100, impact: imp, act, est, worst });
+  }
+  return out;
+}
+export function drawdown(tl) {                               // from the time-weighted index: the fall from the last peak, every day
+  if (!tl) return null; let v = 1, pk = 1, mx = 0, mxAt = null; const dd = [];
+  tl.r.forEach((r, i) => { v *= 1 + r; pk = Math.max(pk, v); const x = (v / pk - 1) * 100; dd.push(x); if (x < mx) { mx = x; mxAt = tl.d[i]; } });
+  return { d: tl.d, dd, max: mx, maxAt: mxAt, now: dd[dd.length - 1] };
+}
+export function marketVsSelection(tl, nifty) {               // single-factor (CAPM) split of the time-weighted return: the part NIFTY's moves explain at your beta, and the rest
+  if (!tl || !nifty || tl.d.length < 60) return null;
+  const nr = new Map(); for (let i = 1; i < nifty.d.length; i++) if (nifty.c[i] != null && nifty.c[i - 1]) nr.set(nifty.d[i], nifty.c[i] / nifty.c[i - 1] - 1);
+  const a = [], b = []; tl.d.forEach((d, i) => { if (nr.has(d)) { a.push(tl.r[i]); b.push(nr.get(d)); } });      // the first day counts too: a buy above that day's close is a real first-day loss
+  if (a.length < 60 || !(variance(b) > 0)) return null;
+  const beta = cov(a, b) / variance(b), alpha = mean(a) - beta * mean(b), r2 = cov(a, b) ** 2 / (variance(a) * variance(b));
+  const tot = (a.reduce((x, r) => x * (1 + r), 1) - 1) * 100, mkt = (b.reduce((x, r) => x * (1 + beta * r), 1) - 1) * 100;
+  return { n: a.length, beta, r2, total: tot, market: mkt, selection: tot - mkt, alphaAnn: (Math.pow(1 + alpha, 252) - 1) * 100, te: Math.sqrt(variance(a.map((x, i) => x - b[i]))) * Math.sqrt(252) * 100 };
+}
+export function expectedMove(ltp, t, days = 5) {             // one expected move over `days` sessions from the stock's 20-day volatility (about 68% of moves stay inside)
+  if (!(ltp > 0) || !t || !(t.sd20 > 0)) return null;
+  const m = ltp * t.sd20 * Math.sqrt(days); return { lo: ltp - m, hi: ltp + m, pct: (m / ltp) * 100 };
+}
+

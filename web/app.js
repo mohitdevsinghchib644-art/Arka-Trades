@@ -115,7 +115,9 @@ async function loadSignals() {
   try { S.sig = await api("/api/signals"); S.sigErr = ""; } catch (e) { if (e.message !== "signed out") S.sigErr = e.message; }
   paint();
 }
+const isAdmin = () => !!(S.me && S.me.role === "admin");
 async function loadPortfolio() {
+  if (!isAdmin()) return;
   try { const d = await api("/api/portfolio"); Object.assign(S.pf, d, { err: "" }); S.pf.ver++; }
   catch (e) { if (e.message !== "signed out") S.pf.err = e.message; }
   S.pf.loaded = true; paint(); refresh(); PFV.loadHistory();
@@ -198,8 +200,8 @@ function renderShell() {
       ${AL.bell()}<button class="ib only-m" data-act="search" aria-label="Search">${icon(SEARCH_I)}</button></header>
     <div id="msearch"></div><main id="main"></main>
     <nav class="nav"><a class="brand only-d" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
-      ${NAVG.map(([g, keys]) => (g ? `<div class="navg">${g}</div>` : "") + keys.map((k) => { const [, n, d, mob] = TABS.find((t) => t[0] === k); return `<a href="#/${k}" data-tab="${k}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`; }).join("")).join("")}
-      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 40</div></nav></div>`;
+      ${NAVG.map(([g, keys]) => (g ? `<div class="navg">${g}</div>` : "") + keys.filter((k) => k !== "portfolio" || isAdmin()).map((k) => { const [, n, d, mob] = TABS.find((t) => t[0] === k); return `<a href="#/${k}" data-tab="${k}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`; }).join("")).join("")}
+      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 48</div></nav></div>`;
 }
 function paint() {
   const main = $("#main"); if (!main || !S.me) return;
@@ -229,6 +231,7 @@ function route() {
   const parts = (location.hash.replace(/^#\/?/, "") || "home").split("/"), t = parts[0];
   if (t === "markets") { history.replaceState(null, "", "#/home"); S.tab = "home"; paint(); refresh(); setTimeout(() => { const el = document.getElementById("hm-world"); if (el) el.scrollIntoView(); }, 60); return; }   // the old Markets page: everything it showed is in Home's World section
   S.tab = PAGES[t] ? t : "home";
+  if (S.tab === "portfolio" && !isAdmin()) { history.replaceState(null, "", "#/home"); S.tab = "home"; }      // stage 48: the Portfolio holds the desk's real positions; members do not get it
   if (S.tab === "s") { const sym = decodeURIComponent(parts[1] || "").toUpperCase().replace(/[^A-Z0-9&._-]/g, "");
     if (!sym) { location.hash = "#/home"; return; } SK.open(sym, (parts[2] || "").toUpperCase()); }
   window.scrollTo(0, 0); paint(); refresh();
@@ -285,7 +288,7 @@ function paintSheet() {
     : sh.err ? `<div class="note">${esc(sh.err)}</div>` : '<div class="note">Loading numbers…</div>';
   const has = inList(sh.sym), wlx = isStock && S.tab === "watchlist" ? WL.sheetBlocks(sh.sym) : null;
   const acts = isStock ? `<div class="acts"><button class="btn ${has ? "red" : "pri"}" data-act="${has ? "remove" : "add"}" data-s="${esc(sh.sym)}">${has ? "Remove" : "Add to watchlist"}</button>
-      <button class="btn" data-act="buyform" data-s="${esc(sh.sym)}">Add a buy</button></div><a class="btn full stockpage" href="#/s/${encodeURIComponent(sh.sym)}" data-act="close">Open the stock page · chart and full research</a><a class="btn full stockpage" href="#/arka/${encodeURIComponent(sh.sym)}" data-act="close">Arka AI analysis</a>` : "";
+      ${isAdmin() ? `<button class="btn" data-act="buyform" data-s="${esc(sh.sym)}">Add a buy</button>` : ""}</div><a class="btn full stockpage" href="#/s/${encodeURIComponent(sh.sym)}" data-act="close">Open the stock page · chart and full research</a><a class="btn full stockpage" href="#/arka/${encodeURIComponent(sh.sym)}" data-act="close">Arka AI analysis</a>` : "";
   $("#sheet").innerHTML = `<div class="scrim" data-act="close"></div><section class="sheet" role="dialog" aria-label="${esc(title)}"><div class="grab"></div>
     <div class="hd"><div><h1>${esc(title)}</h1><small>${esc(name)}</small></div><button class="ib" data-act="close" aria-label="Close">${icon('<path d="M6 6l12 12M18 6 6 18"/>')}</button></div>
     <div class="px">${q.price != null ? num(q.price) : '<span class="sk">0000.00</span>'}<small class="${cls(q.pct)}">${q.price != null ? sgn(q.chg) + " (" + pc(q.pct) + ")" : ""}</small></div>
@@ -347,7 +350,7 @@ function renderLogin(err = "") {
     <div class="err">${esc(err)}</div><button class="btn pri full" type="submit">Sign in</button></form></div>`;
 }
 async function start() {
-  AC.applyLayout(); renderShell(); route(); loadWatchlist(); loadSignals(); MD.load(); loadPortfolio(); AL.start();
+  AC.applyLayout(); renderShell(); route(); loadWatchlist(); loadSignals(); MD.load(); if (isAdmin()) loadPortfolio(); AL.start();
 }
 async function boot() {
   try { S.me = await api("/api/me"); start(); } catch { /* the sign-in screen is already showing */ }
@@ -368,6 +371,7 @@ document.addEventListener("submit", async (e) => {
   if (id === "wladd") { e.preventDefault(); const t = f.querySelector("[name=text]").value; f.querySelector("[name=text]").value = ""; document.activeElement && document.activeElement.blur(); return WL.addText(t); }
   if (id === "wlren") { e.preventDefault(); return WL.rename(f); }
   if (id === "pftax") { e.preventDefault(); document.activeElement && document.activeElement.blur(); return PFV.saveTax(f); }
+  if (id === "pfacct") { e.preventDefault(); document.activeElement && document.activeElement.blur(); return PFV.saveAccount(f); }
   if (["buy", "sell", "plan", "wmeta", "move"].includes(id)) {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(f)), sym = (f.dataset.s || v.sym || "").toUpperCase().trim().replace(/\.NS$/, "");
@@ -525,4 +529,4 @@ setInterval(() => { if (S.me && !document.hidden && marketOpen() && !(S.tab === 
 let rsTimer = 0, lastW = innerWidth;
 window.addEventListener("resize", () => { clearTimeout(rsTimer); rsTimer = setTimeout(() => { if (S.me && (innerWidth >= 1280) !== (lastW >= 1280) || (innerWidth >= 900) !== (lastW >= 900)) paint(); lastW = innerWidth; }, 200); });
 boot();
-export { S, api, paint, esc, num, sgn, pc, cls, rs, nice, todayStr, field, toast, need, ordersOf, addStock };
+export { S, api, paint, esc, num, sgn, pc, cls, rs, nice, todayStr, field, toast, need, ordersOf, addStock, isAdmin };

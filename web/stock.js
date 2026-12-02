@@ -1,7 +1,7 @@
 // Arka Trades · Stock page. The classic security workspace (app.py _render_security_workspace) and the Research terminal
 // (research_page.py v16.1) on one page: quote header, actions, session / fundamentals / trend check / key levels, the pro chart,
 // about, then the 39 research screens. The maths lives in research.js and rsengine.js; this file loads the data and draws.
-import { S, api, paint, esc, num, sgn, pc, cls, nice, toast, need } from "./app.js";
+import { S, api, paint, esc, num, sgn, pc, cls, nice, toast, need, isAdmin } from "./app.js";
 import * as R from "./research.js";
 import * as E from "./rsengine.js";
 import { parseScreener, parsePeers, empty } from "./screener.js";
@@ -128,7 +128,7 @@ function parts() {
     <div class="sw-px"><div class="v">${price != null ? r2(price) : '<span class="sk">0000.00</span>'}</div>${chg != null ? `<div class="sw-chg ${cls(chg)}"><span>${sgn(pts)}</span><b>${chg >= 0 ? "▲" : "▼"} ${num(Math.abs(chg), 2)}%</b></div>` : ""}<div class="a">${esc(asof)}</div></div></div>
     ${rets ? `<div class="sw-rets">${rets}</div>` : ""}</div>`;
   const acts = `<div class="sw-act"><button class="btn ${inWl ? "" : "pri"}" data-act="${inWl ? "remove" : "add"}" data-s="${esc(sym)}">${inWl ? "✓ In watchlist" : "+ Add to watchlist"}</button>
-    <button class="btn" data-act="buyform" data-s="${esc(sym)}">${held ? "Add another buy" : "Add to portfolio"}</button>
+    ${isAdmin() ? `<button class="btn" data-act="buyform" data-s="${esc(sym)}">${held ? "Add another buy" : "Add to portfolio"}</button>` : ""}
     <button class="btn" data-act="sksheet" data-s="${esc(sym)}">${inWl || held ? "Note, alerts and position" : "Quick view"}</button>
     <a class="btn" href="#/arka/${encodeURIComponent(sym)}">Arka AI analysis</a>
     <button class="btn" data-act="skgo" data-v="research">Full research ↓</button></div>`;
