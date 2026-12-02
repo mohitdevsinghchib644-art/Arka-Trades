@@ -1431,6 +1431,12 @@ async function portfolio(env, request, url, sub) {
       catch (e) { if (missingTable(e)) return json({ ok: false, missing: true }); throw e; }
       return json({ ok: true });
     }
+    if (sub === "/settings" && m === "POST" && b.account) {        // stage 48: the trading account size (portfolio_settings, key "account"): exposure and cash
+      const size = Math.max(0, Math.min(1e11, Number(b.account.size) || 0));
+      try { await sb(env, "portfolio_settings?on_conflict=key", { method: "POST", headers: { prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key: "account", value: { size } }) }); }
+      catch (e) { if (missingTable(e)) return fail(409, "Saving needs the portfolio_settings table. Open Portfolio in the classic app once and run the SQL it shows."); throw e; }
+      return json({ ok: true, account: { size } });
+    }
     if (sub === "/settings" && m === "POST") {           // the editable tax assumptions (portfolio_settings, key "tax")
       const r = b.tax || {}, c = (v, lo, hi) => Math.max(lo, Math.min(hi, +v || 0)), tax = { stcg: c(r.stcg, 0, 50), ltcg: c(r.ltcg, 0, 50), exempt: c(r.exempt, 0, 1e8), cess: c(r.cess, 0, 10) };
       try { await sb(env, "portfolio_settings?on_conflict=key", { method: "POST", headers: { prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key: "tax", value: tax }) }); }
@@ -1839,7 +1845,9 @@ export default {
       if (p === "/api/ai/arka") return arkaAi(env, ctx, request);
       if (p === "/api/ai/upload") return aiUpload(env, request);
       if (p === "/api/arka") return arkaStore(env, ctx, request, url);
-      if (["/api/portfolio", "/api/portfolio/sell", "/api/portfolio/plan", "/api/portfolio/move", "/api/portfolio/snapshot", "/api/portfolio/settings"].includes(p)) return portfolio(env, request, url, p.slice("/api/portfolio".length));
+      if (["/api/portfolio", "/api/portfolio/sell", "/api/portfolio/plan", "/api/portfolio/move", "/api/portfolio/snapshot", "/api/portfolio/settings"].includes(p)) {
+        if (me.role !== "admin") return fail(403, "Portfolio is private to the desk.");      // stage 48: the desk's real positions; members never read or change them
+        return portfolio(env, request, url, p.slice("/api/portfolio".length)); }
       return fail(404, "Not found.");
     } catch (e) {
       return fail(500, "Something went wrong on the server.");
