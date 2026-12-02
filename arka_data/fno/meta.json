@@ -1,5 +1,5 @@
 {
- "chain_date": "2026-12-01",
+ "chain_date": "2026-12-02",
  "ban_for": "03-DEC-2026",
  "ban": [
   "AMBUJACEM",
@@ -7,9 +7,9 @@
   "MANAPPURAM"
  ],
  "v": 1,
- "asof": "2026-12-01",
+ "asof": "2026-12-02",
  "first": "2016-11-07",
- "days": 2485,
- "participant_days": 2239,
- "built": "2026-12-02T18:05:53+05:30"
+ "days": 2486,
+ "participant_days": 2240,
+ "built": "2026-12-02T20:06:23+05:30"
 }
