@@ -82,10 +82,10 @@ function norm(s) {
   const lines = (s.lines || []).map((L, k) => ({ w: 1.5, ...L, id: L.id || "l" + k, c: colr(L.c) }));
   return { N, T, mode, tw: weights(T, mode), candles: C, vol: s.vol || null, lines, bars: s.bars ? { ...s.bars, c: colr(s.bars.c) } : null,
     levels: (s.levels || []).filter((L) => fin(L.p)).map((L) => ({ ...L, c: colr(L.c) })), zones: (s.zones || []).filter((z) => fin(z.lo) && fin(z.hi)).map((z) => ({ ...z, c: colr(z.c) })),
-    marks: (s.marks || []).filter((m) => m.i >= 0 && m.i < N).map((m) => ({ ...m, c: colr(m.c) })), profile: s.profile || null, panes: s.panes || [], xbands: s.xbands || [], heat: s.heat || null, fp: s.fp || null, sprof: s.sprof || null, cob: s.cob || null, hide: s.hide || [], style: s.style || "candles", dark: !!s.dark,
+    marks: (s.marks || []).filter((m) => m.i >= 0 && m.i < N).map((m) => ({ ...m, c: colr(m.c) })), profile: s.profile || null, panes: s.panes || [], xbands: s.xbands || [], heat: s.heat || null, fp: s.fp || null, sprof: s.sprof || null, cob: s.cob || null, tpo: s.tpo || null, hide: s.hide || [], style: s.style || "candles", dark: !!s.dark,
     fmt: s.fmt || ((v) => inr(v, 2)), log: !!s.log, off: s.off ?? (C ? 3 : 0), pan: s.pan || (C ? "free" : "zoom"), wheel: s.wheel || (C ? "free" : "ctrl"), tools: s.tools ?? !!C, big: s.big ?? !!C,
     h: s.h || 300, hm: s.hm || s.h || 240, title: s.title || "", sub: s.sub || "", hint: s.hint || "", chips: s.chips || [], extra: s.extra || null, kind: s.kind || "", viewN: s.view || 0, last: s.last ?? !!C, label: s.label || "",
-    ident: `${mode}|${C ? 1 : 0}|${s.style || ""}|${s.fp ? "fp" : ""}${s.sprof ? "sp" : ""}${s.heat ? "h" : ""}|${lines.map((L) => L.id).join(",")}` };
+    ident: `${mode}|${C ? 1 : 0}|${s.style || ""}|${s.fp ? "fp" : ""}${s.sprof ? "sp" : ""}${s.tpo ? "tpo" : ""}${s.heat ? "h" : ""}|${lines.map((L) => L.id).join(",")}` };
 }
 const height = (S) => (small() ? S.hm : S.h);
 export function hd(key, spec) {                             // the HTML slot for a chart; the engine fills it right after the page paints
@@ -243,6 +243,18 @@ class Chart {
           if (wS >= f(96)) { ctx.font = font(9.5, 600); ctx.textAlign = "right"; const tx = x1 - f(5), lab = (t, y, c) => { const tw = ctx.measureText(t).width; ctx.fillStyle = alpha(bgc, 0.8); ctx.fillRect(tx - tw - f(3), y - f(6), tw + f(6), f(12)); ctx.fillStyle = c; ctx.fillText(t, tx, y + hair / 2); };
             lab("VAH", yv0 - f(7), "#9CC3F5"); if (Math.abs(yp - yv0) > f(26) && Math.abs(yp - yv1) > f(14)) lab("POC", yp - f(8), cP); if (yv1 - yv0 > f(30)) lab("VAL", yv1 + f(8), "#9CC3F5"); }
           if (wS >= f(72)) { ctx.font = font(10, 600); ctx.textAlign = "left"; const t = wS >= f(150) ? `${g.name} · ${tiny(g.tot)}` : g.name, tw = ctx.measureText(t).width; if (tw < wS - f(12)) { ctx.fillStyle = alpha(bgc, 0.8); ctx.fillRect(x0 + f(3), f(4), tw + f(8), f(15)); ctx.fillStyle = T.tx2; ctx.fillText(t, x0 + f(7), f(12)); } } }); } }
+    if (S.tpo && this.on(S.tpo)) { const TP = S.tpo, st = TP.step, cI = "#6CB8F5", cS = "#C084FC", rh = Math.abs(Y(0) - Y(st)); ctx.textBaseline = "middle";      // Market Profile: a letter for every half hour a price traded. First-hour letters blue, the busiest price amber, single prints purple
+      for (const g of TP.days) { if (g.b < i0 - 1 || g.a > i1 + 1) continue; const x0 = Math.round(X(g.a) - sp / 2) + f(4), wS = Math.round(X(g.b) + sp / 2) - x0 - f(6); if (wS < f(14)) continue; const mx = Math.max(...g.cnt, 1), cw = Math.min(wS / mx, f(13)), txt = rh >= f(8) && cw >= f(6.5), fs = clamp(Math.min(rh / d - 1, (cw / d) * 1.35), 7, 12.5);
+        if (g.a > 0) vline(x0 - f(4), 0, mainB, "rgba(255,255,255,.11)", hair, [f(2), f(4)]);
+        const yv0 = Math.round(Y(g.lo + (g.va1 + 1) * st)), yv1 = Math.round(Y(g.lo + g.va0 * st)); ctx.fillStyle = alpha(cI, 0.05); ctx.fillRect(x0 - f(2), yv0, wS + f(4), Math.max(1, yv1 - yv0)); vline(x0 - f(3), yv0, yv1, alpha(cI, 0.8), Math.max(hair, Math.round(1.5 * d)));
+        ctx.textAlign = "center";
+        for (let k = 0; k < g.n; k++) { const s = g.row[k]; if (!s) continue; const ya = Math.round(Y(g.lo + (k + 1) * st)), yb = Math.round(Y(g.lo + k * st)); if (yb < 0 || ya > mainB) continue; const yy = (ya + yb) / 2, isP = k === g.poc, one = g.singles.includes(k);
+          if (isP) { ctx.fillStyle = alpha(T.amber, 0.16); ctx.fillRect(x0 - f(2), ya, Math.round(cw * s.length) + f(4), Math.max(1, yb - ya)); }
+          for (let c = 0; c < s.length; c++) { const col = isP ? T.amber : one ? cS : s.charCodeAt(c) - 65 < TP.ib ? cI : T.tx2, cx = x0 + cw * (c + 0.5);
+            if (txt) { ctx.font = font(fs, isP ? 700 : 500); ctx.fillStyle = col; ctx.fillText(s[c], Math.round(cx), yy + hair / 2); } else { ctx.fillStyle = alpha(col, isP ? 0.95 : 0.7); ctx.fillRect(Math.round(x0 + cw * c), ya + (yb - ya >= 3 * hair ? hair : 0), Math.max(1, Math.round(cw) - hair), Math.max(1, yb - ya - (yb - ya >= 3 * hair ? hair : 0))); } }
+          if (k === g.close) { ctx.fillStyle = T.tx; const xe = Math.round(x0 + cw * s.length) + f(3); ctx.beginPath(); ctx.moveTo(xe + f(5), yy - f(3.5)); ctx.lineTo(xe, yy); ctx.lineTo(xe + f(5), yy + f(3.5)); ctx.closePath(); ctx.fill(); }      // ◂ the close
+          if (k === g.open) { ctx.fillStyle = alpha(T.tx, 0.6); ctx.fillRect(x0 - f(2), Math.round(yy) - hair, f(1.5) + hair, 2 * hair + 1); } }
+        late.push(() => { if (wS >= f(60)) { ctx.font = font(10, 600); ctx.textAlign = "left"; ctx.textBaseline = "middle"; const tw = ctx.measureText(g.name).width; if (tw < wS) { ctx.fillStyle = alpha(bgc, 0.8); ctx.fillRect(x0 - f(1), f(4), tw + f(8), f(15)); ctx.fillStyle = T.tx2; ctx.fillText(g.name, x0 + f(3), f(12)); } } }); } }
     if (volOn) { let m = 0; for (let i = i0; i <= i1; i++) if (fin(S.vol[i])) m = Math.max(m, S.vol[i]); m = m || 1;
       for (let i = i0; i <= i1; i++) { const x = S.vol[i]; if (!fin(x) || x <= 0) continue; const cx = Math.round(X(i)), h = Math.max(hair, Math.round((x / m) * volH)), up = !C || C.c[i] >= C.o[i]; ctx.fillStyle = alpha(up ? T.up : T.dn, 0.34); ctx.fillRect(cx - Math.floor(bw / 2), mainB - h, bw, h); } }
     const a0 = Math.max(0, i0 - 1), a1 = Math.min(S.N - 1, i1 + 1);
@@ -269,7 +281,7 @@ class Chart {
           for (const [a, z] of b.runB || []) { ctx.fillStyle = T.up; ctx.fillRect(xR - f(2), Math.round(Y(b.lo + (z + 1) * fp.step)), f(2), Math.round(Y(b.lo + a * fp.step)) - Math.round(Y(b.lo + (z + 1) * fp.step))); }
           for (const [a, z] of b.runS || []) { ctx.fillStyle = T.dn; ctx.fillRect(xL, Math.round(Y(b.lo + (z + 1) * fp.step)), f(2), Math.round(Y(b.lo + a * fp.step)) - Math.round(Y(b.lo + (z + 1) * fp.step))); } } } }
     if (C && S.style === "line") { ctx.beginPath(); let pen = false; for (let i = a0; i <= a1; i++) { if (!fin(C.c[i])) { pen = false; continue; } if (pen) ctx.lineTo(X(i), Y(C.c[i])); else ctx.moveTo(X(i), Y(C.c[i])); pen = true; } ctx.strokeStyle = alpha(T.tx, 0.92); ctx.lineWidth = Math.max(hair, Math.round(1.5 * d)); ctx.stroke(); }
-    else if (C) {
+    else if (C && S.style !== "none") {
       if (sp >= 2 && heatOn && !S.log) { ctx.fillStyle = "rgba(4,7,12,.8)"; for (let i = i0; i <= i1; i++) { if (!fin(C.c[i])) continue; const cx = cX(i), yh = Math.round(Y(C.h[i])), yl = Math.round(Y(C.l[i])), yo = Math.round(Y(C.o[i])), yc = Math.round(Y(C.c[i])), yt = Math.min(yo, yc);
           ctx.fillRect(cx - Math.floor(wk / 2) - hair, yh - hair, wk + 2 * hair, Math.max(hair, yl - yh) + 2 * hair); if (cw > wk) ctx.fillRect(cx - Math.floor(cw / 2) - hair, yt - hair, cw + 2 * hair, Math.max(hair, Math.abs(yc - yo)) + 2 * hair); } }
       if (sp >= 1) for (const up of [true, false]) { ctx.fillStyle = up ? T.up : T.dn; for (let i = i0; i <= i1; i++) { if (!fin(C.c[i]) || C.c[i] >= C.o[i] !== up) continue; const cx = cX(i), yh = Math.round(Y(C.h[i])), yl = Math.round(Y(C.l[i])), yo = Math.round(Y(C.o[i])), yc = Math.round(Y(C.c[i])), yt = Math.min(yo, yc);
@@ -389,6 +401,7 @@ class Chart {
     if (p != null && S.fp && !this.hidden.has("fp")) { const b = S.fp.bars[i], st = S.fp.step, k = b ? Math.floor((p - b.lo) / st) : -1; if (b && k >= 0 && k < b.n && b.b[k] + b.s[k] > 0) out.push(`${fm(b.lo + k * st)} to ${fm(b.lo + (k + 1) * st)}: ${qtyShort(b.s[k])} sold × ${qtyShort(b.b[k])} bought${S.fp.est === false ? "" : " (estimated)"}${k === b.poc ? ", the bar's busiest price" : ""}`); }
     if (p != null && S.heat && S.heat.say && this.on(S.heat)) { const Hm = S.heat, k = Math.floor((p - Hm.lo) / Hm.step), val = k >= 0 && k < Hm.n ? Hm.v[i * Hm.n + k] : 0; if (val > 0) out.push(Hm.say(val, fm(Hm.lo + (k + 0.5) * Hm.step))); }
     if (p != null && G.prof) { const pr = G.prof, k = Math.floor((p - pr.lo) / pr.step); if (k >= 0 && k < pr.vol.length && pr.vol[k] > 0) out.push(`${pr.name || "Profile"} at ${fm(pr.lo + (k + 0.5) * pr.step)}: ${qtyShort(pr.vol[k])} shares, ${Math.round(clamp(0.5 + (pr.del ? pr.del[k] : 0) / (2 * pr.vol[k]), 0, 1) * 100)}% estimated buying`); }
+    if (S.tpo && this.on(S.tpo) && !out.length) { const g = S.tpo.days.find((q) => i >= q.a && i <= q.b); if (g) out.push(g.tip); }
     if (S.sprof && this.on(S.sprof) && !out.length) { const g = S.sprof.list.find((q) => i >= q.a && i <= q.b); if (g) out.push(`${g.name}: POC ${fm(g.pocP)}, value ${fm(g.valP)} to ${fm(g.vahP)}, ${qtyShort(g.tot)} shares, estimated delta ${qtyShort(g.delta)}${g.naked ? ", POC not traded since" : ""}`); }
     return out;
   }
@@ -402,7 +415,7 @@ class Chart {
       h += `<div class="hdc-l1"><span class="hdc-h"><b class="hdc-t">${esc(S.title)}</b>${S.sub ? `<span class="hdc-s">${esc(S.sub)}</span>` : ""}</span><span class="hdc-q ${cl}"><span><i>O</i>${fm(C.o[i])}</span><span><i>H</i>${fm(C.h[i])}</span><span><i>L</i>${fm(C.l[i])}</span><span><i>C</i>${fm(C.c[i])}</span></span><span class="hdc-c ${ch >= 0 ? "up" : "dn"}">${ch >= 0 ? "+" : "−"}${fm(Math.abs(ch))} (${ch >= 0 ? "+" : "−"}${inr(Math.abs(pc ? (ch / pc) * 100 : 0), 2)}%)</span>${S.vol ? `<span class="hdc-v"><i>Vol</i>${qtyShort(S.vol[i] || 0)}</span>` : ""}${when}${tools}</div>`;
       if (S.chips.length) h += `<div class="hdc-l2">${S.chips.map((c) => chip(c.id, c.n, colr(c.c), c.v ? (typeof c.v === "function" ? c.v(i) : fin(c.v[i]) ? (c.fmt || S.fmt)(c.v[i]) : null) : null, this.hidden.has(c.id))).join("")}</div>`;
       const tips = S.marks.filter((m) => m.i === i && m.tip && this.on(m)).map((m) => m.tip), under = this.under(i, hov);
-      if (S.marks.some((m) => m.tip) || S.profile || S.sprof || S.fp || S.heat || S.levels.some((x) => x.tip)) h += `<div class="hdc-l3">${esc([...tips, ...under].filter(Boolean).join(" · ")) || (S.hint ? esc(S.hint) : "&nbsp;")}</div>`;
+      if (S.marks.some((m) => m.tip) || S.profile || S.sprof || S.tpo || S.fp || S.heat || S.levels.some((x) => x.tip)) h += `<div class="hdc-l3">${esc([...tips, ...under].filter(Boolean).join(" · ")) || (S.hint ? esc(S.hint) : "&nbsp;")}</div>`;
     } else if (S.big) { const fm = S.fmt;
       h += `<div class="hdc-l1"><span class="hdc-h"><b class="hdc-t">${esc(S.title)}</b>${S.sub ? `<span class="hdc-s">${esc(S.sub)}</span>` : ""}</span><span class="hdc-q">${S.lines.filter((L) => L.n && L.a !== 0).map((L) => `<span><i>${esc(L.n)}</i>${fin(L.v[i]) ? fm(L.v[i]) : "—"}</span>`).join("")}</span>${when}${tools}</div>`;
       if (S.chips.length) h += `<div class="hdc-l2">${S.chips.map((c) => chip(c.id, c.n, colr(c.c), c.v ? (typeof c.v === "function" ? c.v(i) : fin(c.v[i]) ? (c.fmt || S.fmt)(c.v[i]) : null) : null, this.hidden.has(c.id))).join("")}</div>`;
@@ -451,6 +464,7 @@ class Chart {
   up(e) { const had = this.pts.get(e.pointerId); this.pts.delete(e.pointerId); if (this.pts.size < 2) this.pinch = null; const D = this.drag;
     if (D && e.pointerId === D.id) { clearTimeout(this.lp);
       if (D.touch && e.type === "pointerup" && !D.scrub && !D.moved && had && this.G) { const i = this.idxAt(Math.min(had.x, this.G.plotR - 1)); if (this.sticky && this.hover && this.hover.i === i) { this.sticky = false; this.setHover(null); } else { this.sticky = true; this.hoverAt(had); } }      // a tap pins the reading; a second tap on the same bar clears it
+      if (!D.moved && !D.scrub && e.type === "pointerup" && had && this.G && this.view) this.root.dispatchEvent(new CustomEvent("hdpick", { bubbles: true, detail: { key: this.key, i: this.idxAt(Math.min(had.x, this.G.plotR - 1)) } }));      // a plain click or tap on a bar: a page may use it (pick an anchor, pick a range)
       this.drag = null; this.ov.style.cursor = "";
       const rest = [...this.pts.entries()][0]; if (rest) this.drag = { id: rest[0], x: rest[1].x, y: rest[1].y, a: this.view.a, moved: true, touch: true, scrub: false }; }
     if (!this.pts.size) { window.removeEventListener("pointermove", this.onMove); window.removeEventListener("pointerup", this.onUp); window.removeEventListener("pointercancel", this.onUp); } }

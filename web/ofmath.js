@@ -125,6 +125,31 @@ export function sprofiles(F, B, by = "day", rows = 26) {
     list.push({ k: g.k, name, a: g.a, b: g.b, lo, n, vol, del, poc, va0, va1, tot, delta: sum(del), max: vol[poc], pocP, vahP: lo + (va1 + 1) * step, valP: lo + va0 * step, hi: h, low: l, naked, ext, open: g.b === N - 1 }); }
   return { step, by, list, dpoc };
 }
+export function tpo(F, per = 30, rows = 30) {
+  // Market Profile: every session is cut into periods of `per` minutes from 09:15, lettered A, B, C… A letter is printed at every price the period traded.
+  // It needs only prices and time, so it is exact to the candle size. Per session: the letters at each price, the price with most letters (POC), the value
+  // area (70% of the letters), the first hour (initial balance: the first 60 minutes), single prints, and a poor high or low (two or more letters at the extreme).
+  const S = [], N = F.t.length; let s = 0; const rng = [];
+  for (let i = 1; i <= N; i++) if (i === N || day(F.t[i]) !== day(F.t[s])) { let h = -Infinity, l = Infinity; for (let k = s; k < i; k++) { h = Math.max(h, F.h[k]); l = Math.min(l, F.l[k]); } S.push([s, i - 1, h, l]); if (h > l) rng.push(h - l); s = i; }
+  const step = niceTick(med(rng) / rows) || 1, L = "ABCDEFGHIJKLMNOPQRSTUVWXYZ", out = [];
+  for (const [a, b, h, l] of S) { const lo = Math.floor(l / step + 1e-9) * step, n = Math.max(1, Math.ceil((h - lo) / step - 1e-9)), row = Array.from({ length: n }, () => ""), K = (p) => Math.min(n - 1, Math.max(0, Math.floor((p - lo) / step + 1e-9)));
+    const P = new Map(); for (let k = a; k <= b; k++) { const j = Math.max(0, Math.floor((mins(F.t[k]) - 555) / per)), q = P.get(j) || [Infinity, -Infinity]; q[0] = Math.min(q[0], F.l[k]); q[1] = Math.max(q[1], F.h[k]); P.set(j, q); }
+    const ib = Math.max(1, Math.round(60 / per)); let ibLo = Infinity, ibHi = -Infinity;
+    for (const [j, [pl, ph]] of [...P.entries()].sort((x, y) => x[0] - y[0])) { const ch = L[j % 26]; for (let k = K(pl); k <= K(ph - 1e-9 > pl ? ph - 1e-9 : ph); k++) if (!row[k].includes(ch)) row[k] += ch; if (j < ib) { ibLo = Math.min(ibLo, pl); ibHi = Math.max(ibHi, ph); } }
+    const cnt = row.map((x) => x.length), tot = sum(cnt), mid = (n - 1) / 2; let poc = 0; cnt.forEach((x, k) => { if (x > cnt[poc] || (x === cnt[poc] && Math.abs(k - mid) < Math.abs(poc - mid))) poc = k; });
+    let va0 = poc, va1 = poc, acc = cnt[poc]; while (acc < CFG.va * tot && (va0 > 0 || va1 < n - 1)) { const dn = va0 > 0 ? cnt[va0 - 1] : -1, up = va1 < n - 1 ? cnt[va1 + 1] : -1; if (up >= dn) { va1++; acc += cnt[va1]; } else { va0--; acc += cnt[va0]; } }
+    const singles = []; for (let k = 1; k < n - 1; k++) if (cnt[k] === 1) singles.push(k);
+    const d0 = new Date(F.t[a].slice(0, 10) + "T00:00:00Z");
+    out.push({ day: day(F.t[a]), name: `${DOW3[d0.getUTCDay()]} ${+F.t[a].slice(8, 10)} ${MON3[+F.t[a].slice(5, 7) - 1]}`, i0: a, i1: b, lo, n, row, cnt, tot, poc, va0, va1, pocP: lo + (poc + 0.5) * step, vahP: lo + (va1 + 1) * step, valP: lo + va0 * step, hi: h, low: l,
+      ibLo: isFinite(ibLo) ? ibLo : null, ibHi: isFinite(ibHi) ? ibHi : null, open: K(F.o[a]), close: K(F.c[b]), singles, poorHigh: cnt[n - 1] >= 2, poorLow: cnt[0] >= 2, periods: P.size,
+      ext: isFinite(ibHi) ? (h > ibHi + 1e-9 && l < ibLo - 1e-9 ? "both sides of the first hour" : h > ibHi + 1e-9 ? "above the first hour" : l < ibLo - 1e-9 ? "below the first hour" : "inside the first hour") : "" }); }
+  return { step, per, days: out };
+}
+export function periodVwap(F, by = "week") {                 // VWAP that restarts every week or month; a period that began before the loaded candles is left out (it would not be the true figure)
+  const key = by === "month" ? (t) => t.slice(0, 7) : monday, out = new Array(F.t.length).fill(null); let s = 0, first = true;
+  for (let i = 1; i <= F.t.length; i++) if (i === F.t.length || key(F.t[i]) !== key(F.t[s])) { if (!first) for (const x of vwapFrom(F, s, i - 1)) out[x.i] = x.vwap; first = false; s = i; }
+  return out;
+}
 export function clusters(F, B, rows = 9, ratio = 3) {        // the footprint: inside every bar, volume at each price split into (estimated) selling and buying, with imbalances and the bar's busiest price
   const n = B.t.length, step = niceTick(med(B.h.map((h, j) => h - B.l[j]).filter((x) => x > 0)) / rows) || 1, dl = estDelta(F), bars = [];
   for (let j = 0; j < n; j++) { const lo = Math.floor(B.l[j] / step + 1e-9) * step, m = Math.max(1, Math.ceil((B.h[j] - lo) / step - 1e-9)), b = new Array(m).fill(0), s = new Array(m).fill(0);
