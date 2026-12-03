@@ -201,7 +201,7 @@ function renderShell() {
     <div id="msearch"></div><main id="main"></main>
     <nav class="nav"><a class="brand only-d" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
       ${NAVG.map(([g, keys]) => (g ? `<div class="navg">${g}</div>` : "") + keys.filter((k) => k !== "portfolio" || isAdmin()).map((k) => { const [, n, d, mob] = TABS.find((t) => t[0] === k); return `<a href="#/${k}" data-tab="${k}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`; }).join("")).join("")}
-      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 48</div></nav></div>`;
+      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 49</div></nav></div>`;
 }
 function paint() {
   const main = $("#main"); if (!main || !S.me) return;
@@ -371,6 +371,7 @@ document.addEventListener("submit", async (e) => {
   if (id === "wladd") { e.preventDefault(); const t = f.querySelector("[name=text]").value; f.querySelector("[name=text]").value = ""; document.activeElement && document.activeElement.blur(); return WL.addText(t); }
   if (id === "wlren") { e.preventDefault(); return WL.rename(f); }
   if (id === "pftax") { e.preventDefault(); document.activeElement && document.activeElement.blur(); return PFV.saveTax(f); }
+  if (id === "pflimits") { e.preventDefault(); document.activeElement && document.activeElement.blur(); S.pf.limOpen = true; return PFV.saveLimits(f); }
   if (id === "pfacct") { e.preventDefault(); document.activeElement && document.activeElement.blur(); return PFV.saveAccount(f); }
   if (["buy", "sell", "plan", "wmeta", "move"].includes(id)) {
     e.preventDefault();
@@ -476,6 +477,7 @@ document.addEventListener("click", async (e) => {
     if (act === "rgset") { S.rg[a.dataset.k] = a.dataset.v; if (a.dataset.k === "uni") RG.loadRegime(); return paint(); }
     if (act === "pfview") { S.pf.view = a.dataset.v; window.scrollTo(0, 0); return paint(); }
     if (act === "pfcsv") return PFV.csv(a.dataset.v);
+    if (act === "pfwhatif") { document.activeElement && document.activeElement.blur(); return PFV.whatIf(); }
     if (act === "pfreport") return PFV.report();
     if (act === "pfevents") return PFV.loadEvents();
     if (act === "pfnews") return PFV.loadPfNews(true);

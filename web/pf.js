@@ -343,7 +343,7 @@ export function deskRisk(holds, hist, nifty, n = 252) {
   const S2 = Array.from({ length: k }, (_, i) => Array.from({ length: k }, (_, j) => sum(Z[i].map((x, t) => (x - mu[i]) * (Z[j][t] - mu[j]))) / (T - 1)));
   const Sw = S2.map((row) => sum(row.map((x, j) => x * w[j]))), pv = sum(Sw.map((x, i) => x * w[i])), pvol = Math.sqrt(Math.max(pv, 0));
   const sorted = port.slice().sort((a, b) => a - b), tail = (p) => sorted.slice(0, Math.max(1, Math.floor(sorted.length * p)));
-  const out = { days: T, val, vol: pvol * Math.sqrt(252) * 100, var95: -percentile(port, 5) * val, var99: -percentile(port, 1) * val, es95: -mean(tail(0.05)) * val, es99: -mean(tail(0.01)) * val, rows: [], groups: [], beta: null, betaExp: null };
+  const out = { days: T, val, vol: pvol * Math.sqrt(252) * 100, varP95: 1.645 * pvol * val, var95: -percentile(port, 5) * val, var99: -percentile(port, 1) * val, es95: -mean(tail(0.05)) * val, es99: -mean(tail(0.01)) * val, rows: [], groups: [], beta: null, betaExp: null };
   const nr = new Map(); if (nifty && nifty.d) for (let i = 1; i < nifty.d.length; i++) if (nifty.c[i] != null && nifty.c[i - 1]) nr.set(nifty.d[i], nifty.c[i] / nifty.c[i - 1] - 1);
   const rd = days.slice(1), beta = (r) => { const a = [], b = []; rd.forEach((d, t) => { if (r[t] != null && nr.has(d)) { a.push(r[t]); b.push(nr.get(d)); } }); return a.length >= 60 && variance(b) > 0 ? cov(a, b) / variance(b) : null; };
   const nifC = nifty && nifty.d ? nifty.c.filter((x) => x != null) : [];
@@ -351,6 +351,10 @@ export function deskRisk(holds, hist, nifty, n = 252) {
     const b = beta(R[i]), adv = t.adv20 || null, exitDays = adv ? h.qty / (0.2 * adv) : null, ofVol = adv ? (h.qty / adv) * 100 : null;
     out.rows.push({ sym: h.sym, sector: h.sector, value: h.value, weight: w[i] * 100, riskShare: pv > 0 ? ((w[i] * Sw[i]) / pv) * 100 : null, vol: r.length > 20 ? Math.sqrt(variance(r)) * Math.sqrt(252) * 100 : null,
       beta: b, mom: nC > 252 ? (c[nC - 22] / c[nC - 253] - 1) * 100 : null, val20: t.val20 || null, exitDays, ofVol }); });
+  { // forecast active risk against NIFTY 50 at today's weights: the portfolio's return minus the index's, and each position's share of that gap's swings
+    const act = [], use = []; rd.forEach((d, t) => { if (nr.has(d)) { act.push(port[t] - nr.get(d)); use.push(t); } });
+    if (act.length >= 60 && variance(act) > 0) { const va = variance(act); out.te = Math.sqrt(va) * Math.sqrt(252) * 100;
+      out.rows.forEach((row, i) => { const x = use.map((t) => (R[i][t] == null ? 0 : R[i][t]) - nr.get(rd[t])); row.activeShare = ((w[i] * cov(x, act)) / va) * 100; }); } }
   const bs = out.rows.filter((r) => r.beta != null); out.beta = bs.length ? sum(bs.map((r) => r.beta * r.value)) / sum(bs.map((r) => r.value)) : null;
   out.betaExp = bs.length ? sum(out.rows.map((r) => r.value * (r.beta ?? 1))) : null;
   out.divRatio = pvol > 0 ? sum(out.rows.map((r, i) => w[i] * (r.vol || 0) / 100 / Math.sqrt(252))) / pvol : null;     // above 1: the stocks offset each other
@@ -400,5 +404,75 @@ export function marketVsSelection(tl, nifty) {               // single-factor (C
 export function expectedMove(ltp, t, days = 5) {             // one expected move over `days` sessions from the stock's 20-day volatility (about 68% of moves stay inside)
   if (!(ltp > 0) || !t || !(t.sd20 > 0)) return null;
   const m = ltp * t.sd20 * Math.sqrt(days); return { lo: ltp - m, hi: ltp + m, pct: (m / ltp) * 100 };
+}
+
+// ── stage 49: limits, the factor risk split, VaR back-test, risk of ruin ──
+export const LIMIT_DEFAULTS = { daily: 2, dd: 10, risk: 6, stock: 20, sector: 35 };
+export function limitsCheck(L, x) {                         // x: {base, day, ddNow, openRisk, topStock:[sym, %], topSector:[name, %]} -> one row per limit with the room left
+  const row = (k, label, used, limit, what, unit = "%") => ({ k, label, used, limit, what, unit, on: limit > 0, room: limit > 0 ? limit - used : null, frac: limit > 0 ? Math.max(0, used) / limit : 0, breach: limit > 0 && used >= limit });
+  const pctOf = (v) => (x.base > 0 ? (v / x.base) * 100 : 0);
+  return [row("daily", "Daily loss", x.day < 0 ? pctOf(-x.day) : 0, L.daily, "today's loss against the account"), row("dd", "Fall from peak", x.ddNow != null && x.ddNow < 0 ? -x.ddNow : 0, L.dd, "time-weighted fall from your high"),
+    row("risk", "Open risk to stops", pctOf(x.openRisk || 0), L.risk, "what you lose if every stop is hit"), row("stock", "Largest stock", x.topStock ? x.topStock[1] : 0, L.stock, x.topStock ? x.topStock[0] : "no holdings"),
+    row("sector", "Largest sector", x.topSector ? x.topSector[1] : 0, L.sector, x.topSector ? x.topSector[0] : "no holdings")];
+}
+function solve(Amat, b) {                                    // Gaussian elimination with pivoting; null when the system is singular
+  const n = b.length, M2 = Amat.map((r, i) => [...r, b[i]]);
+  for (let c = 0; c < n; c++) { let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M2[r][c]) > Math.abs(M2[p][c])) p = r; if (Math.abs(M2[p][c]) < 1e-14) return null; [M2[c], M2[p]] = [M2[p], M2[c]];
+    for (let r = 0; r < n; r++) if (r !== c) { const f = M2[r][c] / M2[c][c]; if (f) for (let k = c; k <= n; k++) M2[r][k] -= f * M2[c][k]; } }
+  return M2.map((r, i) => r[n] / r[i]);
+}
+export const STYLE = [["MKT", "Market"], ["MOM", "Momentum"], ["SIZE", "Small size"], ["VOL", "High volatility"]];
+export function factorSplit(holds, hist, F, n = 252) {
+  // F: the nightly factor file {d, f:{MKT,MOM,SIZE,VOL}, sec:{name: []}}. Each holding's daily returns are regressed on the four style factors and its own sector's factor;
+  // the portfolio's risk then splits into the part the factors explain and the stock-specific rest (residuals taken as independent between stocks).
+  if (!F || !F.d || !F.f || !F.f.MKT) return null;
+  const H = holds.filter((h) => h.value > 0 && hist[h.sym] && hist[h.sym].d); if (!H.length) return null;
+  const fd = F.d.slice(-n), off = F.d.length - fd.length, val = sum(H.map((h) => h.value)), secs = [...new Set(H.map((h) => h.sector).filter((x) => F.sec && F.sec[x]))], names = [...STYLE.map((x) => x[0]), ...secs.map((x) => "SEC:" + x)];
+  const series = (k) => (k.startsWith("SEC:") ? F.sec[k.slice(4)] : F.f[k]).slice(off), X = Object.fromEntries(names.map((k) => [k, series(k)])), K = names.length, B = new Array(K).fill(0), rows = []; let spec = 0, covered = 0;
+  for (const h of H) { const hs = hist[h.sym], m = new Map(); for (let i = 1; i < hs.d.length; i++) if (hs.c[i] != null && hs.c[i - 1] > 0) m.set(hs.d[i], hs.c[i] / hs.c[i - 1] - 1);
+    const use = [...STYLE.map((x) => x[0]), ...(F.sec && F.sec[h.sector] ? ["SEC:" + h.sector] : [])], y = [], Z = [];
+    fd.forEach((d, t) => { if (!m.has(d)) return; const z = use.map((k) => X[k][t]); if (z.some((v) => v == null)) return; y.push(m.get(d)); Z.push([1, ...z]); });
+    if (y.length < 120) { rows.push({ sym: h.sym, w: (h.value / val) * 100, ok: false }); continue; }
+    const p = use.length + 1, XtX = Array.from({ length: p }, (_, a) => Array.from({ length: p }, (_, b) => sum(Z.map((z) => z[a] * z[b])))), Xty = Array.from({ length: p }, (_, a) => sum(Z.map((z, i) => z[a] * y[i]))), beta = solve(XtX, Xty);
+    if (!beta) { rows.push({ sym: h.sym, w: (h.value / val) * 100, ok: false }); continue; }
+    const res = y.map((v, i) => v - sum(Z[i].map((z, a) => z * beta[a]))), s2 = sum(res.map((e) => e * e)) / (y.length - p), vy = variance(y), w = h.value / val, ex = {};
+    use.forEach((k, a) => { ex[k] = beta[a + 1]; B[names.indexOf(k)] += w * beta[a + 1]; });
+    spec += w * w * s2; covered += w; rows.push({ sym: h.sym, sector: h.sector, w: w * 100, ok: true, ex, r2: vy > 0 ? Math.max(0, 1 - (s2 * (y.length - p)) / (vy * (y.length - 1))) : null, specVol: Math.sqrt(s2 * 252) * 100, alphaAnn: beta[0] * 252 * 100 }); }
+  if (covered <= 0) return null;
+  const ok = fd.map((_, t) => names.every((k) => X[k][t] != null)), cols = names.map((k) => X[k].filter((_, t) => ok[t])), SF = cols.map((a) => cols.map((b) => cov(a, b)));
+  const SB = SF.map((r) => sum(r.map((x, j) => x * B[j]))), fvar = sum(SB.map((x, i) => x * B[i])), tot = fvar + spec;
+  const fac = names.map((k, i) => ({ k, name: k.startsWith("SEC:") ? k.slice(4) : STYLE.find((x) => x[0] === k)[1], sector: k.startsWith("SEC:"), exp: B[i], vol: Math.sqrt(SF[i][i] * 252) * 100, share: tot > 0 ? ((B[i] * SB[i]) / tot) * 100 : 0 }));
+  return { asof: F.asof, days: cols[0].length, covered: covered * 100, vol: Math.sqrt(tot * 252) * 100, factorShare: tot > 0 ? (fvar / tot) * 100 : null, specShare: tot > 0 ? (spec / tot) * 100 : null,
+    styleShare: sum(fac.filter((f) => !f.sector).map((f) => f.share)), sectorShare: sum(fac.filter((f) => f.sector).map((f) => f.share)), fac, rows: rows.sort((a, b) => b.w - a.w) };
+}
+export function varBacktest(holds, hist, win = 250, test = 250) {     // was the 95% VaR honest? For each of the last `test` days: the VaR the previous `win` days gave, and whether that day's loss was worse
+  const H = holds.filter((h) => h.value > 0 && hist[h.sym] && hist[h.sym].d && hist[h.sym].d.length > 60); if (!H.length) return null;
+  const val = sum(H.map((h) => h.value)), days = [...new Set(H.flatMap((h) => hist[h.sym].d))].sort().slice(-(win + test + 1)); if (days.length < win + 60) return null;
+  const port = new Array(days.length - 1).fill(0), wsum = new Array(days.length - 1).fill(0);
+  for (const h of H) { const m = new Map(hist[h.sym].d.map((d, i) => [d, hist[h.sym].c[i]])); let last = null; const px = days.map((d) => { const v = m.get(d); if (v != null) last = v; return last; }), w = h.value / val;
+    for (let t = 1; t < days.length; t++) if (px[t] != null && px[t - 1] > 0) { port[t - 1] += w * (px[t] / px[t - 1] - 1); wsum[t - 1] += w; } }
+  const r = port.map((v, i) => (wsum[i] > 0 ? v / wsum[i] : 0)); let n = 0, br = 0, worst = 0;
+  for (let t = win; t < r.length; t++) { const v = -percentile(r.slice(t - win, t), 5); n++; if (r[t] < -v) { br++; worst = Math.min(worst, r[t] + v); } }
+  return n >= 60 ? { n, breaches: br, expected: 0.05 * n, rate: (br / n) * 100, worstOver: -worst * val } : null;
+}
+export function riskOfRuin(realised, account, ddLimit, nTrades = 100, sims = 2000) {
+  // Re-draws your own closed trades (with replacement) for the next nTrades, each at your usual position size, and counts how often the account falls ddLimit% from its high.
+  const tr = realised.filter((x) => x.cost > 0); if (tr.length < 10 || !(account > 0) || !(ddLimit > 0)) return null;
+  const rets = tr.map((x) => x.gain / x.cost), costs = tr.map((x) => x.cost).sort((a, b) => a - b), f = Math.min(1, costs[costs.length >> 1] / account);
+  let seed = 20261202; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  let ruin = 0; const ends = [], dds = [];
+  for (let s2 = 0; s2 < sims; s2++) { let eq = 1, pk = 1, dd = 0, hit = false; for (let i = 0; i < nTrades; i++) { eq += f * rets[Math.floor(rnd() * rets.length)]; pk = Math.max(pk, eq); dd = Math.min(dd, eq / pk - 1); if (dd <= -ddLimit / 100) hit = true; }
+    if (hit) ruin++; ends.push(eq - 1); dds.push(dd); }
+  ends.sort((a, b) => a - b); dds.sort((a, b) => a - b); const q = (a, p) => a[Math.min(a.length - 1, Math.floor(a.length * p))];
+  return { n: tr.length, f: f * 100, nTrades, sims, ruin: (ruin / sims) * 100, median: q(ends, 0.5) * 100, p5: q(ends, 0.05) * 100, p95: q(ends, 0.95) * 100, ddMedian: q(dds, 0.5) * 100, ddBad: q(dds, 0.05) * 100, exp: mean(rets) * 100 };
+}
+export function intraday(holds, candles, prev) {            // candles[sym] = {t, c} five-minute bars; prev[sym] = yesterday's close -> the portfolio's rupee P&L through the latest session
+  const syms = holds.filter((h) => h.qty > 0 && candles[h.sym] && candles[h.sym].t && candles[h.sym].t.length && prev[h.sym] > 0).map((h) => h.sym); if (!syms.length) return null;
+  const day = syms.map((s) => candles[s].t[candles[s].t.length - 1].slice(0, 10)).sort().pop(), times = [...new Set(syms.flatMap((s) => candles[s].t.filter((t) => t.slice(0, 10) === day)))].sort();
+  if (times.length < 2) return null;
+  const pnl = new Array(times.length).fill(0), by = {};
+  for (const s of syms) { const q = holds.find((h) => h.sym === s).qty, m = new Map(candles[s].t.map((t, i) => [t, candles[s].c[i]])); let last = null; by[s] = times.map((t, i) => { const v = m.get(t); if (v != null) last = v; const x = last == null ? 0 : q * (last - prev[s]); pnl[i] += x; return x; }); }
+  let lo = 0, hi = 0, loAt = 0, hiAt = 0; pnl.forEach((v, i) => { if (v < lo) { lo = v; loAt = i; } if (v > hi) { hi = v; hiAt = i; } });
+  return { day, t: times.map((t) => t.slice(11, 16)), pnl, by, n: syms.length, lo, hi, loAt: times[loAt].slice(11, 16), hiAt: times[hiAt].slice(11, 16), last: pnl[pnl.length - 1] };
 }
 

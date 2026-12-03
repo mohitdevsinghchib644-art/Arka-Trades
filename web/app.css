@@ -1241,3 +1241,10 @@ button.md-sc{cursor:pointer} button.md-sc:hover{background:var(--s2)}
 .pf-art b{display:block;font-size:13.5px;font-weight:600;line-height:1.45} .pf-art small{display:block;font-size:12px;color:var(--tx3);margin-top:3px}
 .pf .tb td:last-child .chip{display:flex;width:max-content;margin:2px 0} .pf .tb td:last-child{min-width:0}
 .pf .only-m .row small.pf-m2{white-space:normal;margin-top:1px}
+/* stage 49: limits, pre-trade check */
+.pf-lim{padding:9px 0;border-bottom:1px solid var(--line)} .pf-lim:first-child{padding-top:0} .pf-lim>div:first-child{display:flex;justify-content:space-between;gap:10px;font-size:13px} .pf-lim b{font-weight:600} .pf-lim span{color:var(--tx2);font-variant-numeric:tabular-nums}
+.pf-lim .t{height:6px;border-radius:999px;background:var(--s3);margin:6px 0 4px;overflow:hidden} .pf-lim .t i{display:block;height:100%;border-radius:999px} .pf-lim small{display:block;font-size:12px;color:var(--tx3)} .pf-lim.off{opacity:.55}
+.pf-limed{margin-top:10px} .pf-limed summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--tx2)} .pf-limed .form{margin-top:10px}
+.pf-wi{display:grid;gap:2px;margin-top:14px;padding:10px 12px;border-radius:12px;border:1px solid var(--line2)} .pf-wi b{font-size:14px} .pf-wi span{font-size:12.5px;color:var(--tx3)}
+.pf-wi.ok{border-color:rgba(54,198,139,.4)} .pf-wi.ok b{color:var(--up)} .pf-wi.no{border-color:rgba(240,98,107,.45)} .pf-wi.no b{color:var(--dn)}
+.pf-wit{margin-top:10px} .pf-wit td:first-child{color:var(--tx2)} .pf .fl>span:only-child{color:var(--tx2)}

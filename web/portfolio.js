@@ -1,4 +1,4 @@
-// Arka Trades · the Portfolio page, stage 48: a desk view in six tabs (Overview, Positions, Risk, Performance, Tax & income, Ledger).
+// Arka Trades · the Portfolio page, stage 49 (limits, pre-trade check, factor risk, live intraday; on stage 48's six tabs): a desk view in six tabs (Overview, Positions, Risk, Performance, Tax & income, Ledger).
 // The desk's real positions: only the admin sees this page (the worker refuses everyone else). Every number comes from pf.js.
 import { S, api, paint, esc, num, sgn, pc, cls, rs, nice, todayStr, field, toast } from "./app.js";
 import * as M from "./pf.js";
@@ -17,6 +17,7 @@ const GREY = "#56617A", UP = "var(--up)", DN = "var(--dn)", AMB = "var(--amber)"
 const KEEP_RANK = 80;                                       // the swing model sells a long once its rank falls outside the top 80 (arka_model.KEEP_RANK)
 export const pfDefaults = () => ({ lots: [], sells: [], plan: {}, can_sell: true, can_plan: true, can_book: true, loaded: false, err: "", view: "Overview", book: M.ALL, bench: "NIFTY 50", sort: "value", secF: "", find: "",
   news: {}, nver: 0, nDays: "3 days", nKey: "", nAt: 0, nState: "idle", snaps: [], settings: {}, can_snap: true, can_set: true, snapDone: {}, events: null, evState: "idle",
+  factors: null, fState: "idle", intra: null, iState: "idle", iAt: 0, candles: {}, wi: { sym: "", qty: "", price: "", stop: "" }, wiRes: null, wiState: "idle", wiErr: "", limOpen: false, xver: 0,
   hist: {}, benchData: {}, sectors: null, histState: "idle", ver: 0, hver: 0, ps: { cap: "", risk: "1", entry: "", stop: "" }, st: { mkt: "-10", sec: "", shock: "-15" } });
 
 // ── formatting ──
@@ -98,7 +99,20 @@ export async function loadPfNews(force) {                    // portfolio_page.h
     try { out[s] = await stockNews(s, days, nm); } catch { out[s] = []; } });
   P.news = out; P.nKey = key; P.nAt = Date.now(); P.nver++; P._nRun = false; P.nState = "ready"; paint();
 }
-export function loadExtras(force) { loadPfNews(force); if (!S.mf.d) loadFlow("main"); if (!S.md.d) MD.load(); }
+export function loadExtras(force) { loadPfNews(force); if (!S.mf.d) loadFlow("main"); if (!S.md.d) MD.load(); loadFactors(force); loadIntraday(force); }
+async function loadFactors(force) {                           // the nightly factor returns the model job writes (arka_data/model/factors.json)
+  const P = S.pf; if (P.fState === "loading" || (P.factors && !force)) return; P.fState = "loading";
+  try { const d = await api("/api/desk?f=mfactors"); P.factors = d && d.d && d.f ? d : null; P.fState = P.factors ? "ready" : "missing"; } catch { P.fState = "missing"; }
+  P.xver++; paint();
+}
+const mktOpen = () => { const n = new Date(Date.now() + 19800000), m = n.getUTCHours() * 60 + n.getUTCMinutes(), d = n.getUTCDay(); return d >= 1 && d <= 5 && m >= 555 && m <= 930; };
+export async function loadIntraday(force) {                   // five-minute candles from Angel One for every holding: the portfolio's P&L through the latest session
+  const P = S.pf, syms = openSyms(), age = Date.now() - P.iAt;
+  if (P.iState === "loading" || !syms.length || (!force && P.iAt && age < (mktOpen() ? 300000 : 3600000))) return;
+  P.iState = "loading"; let got = 0;
+  await pool(syms, 2, async (s) => { try { const d = await api("/api/angel?op=candles&i=FIVE_MINUTE&days=4&s=" + encodeURIComponent(s)); if (d && d.t && d.t.length) { P.candles[s] = { t: d.t, c: d.c }; got++; } } catch { /* a stock Angel has no token for is left out */ } });
+  P.iAt = Date.now(); P.iState = got ? "ready" : "none"; P.xver++; paint();
+}
 const normSec = (s) => String(s || "").toLowerCase().replace(/[^a-z]/g, "");
 function stageMap() {                                        // {sector: quadrant} from Money flow's nightly file (portfolio_page._rotation_map)
   const d = S.mf && S.mf.d; if (!d || !d.sectors) return {};
@@ -120,7 +134,7 @@ function modelMap() {                                         // the swing model
   const d = S.md && S.md.d, U = (d && d.universe) || []; return { n: U.length, asof: d ? d.asof : null, by: Object.fromEntries(U.map((u) => [u.sym, u])) };
 }
 export function calc() {                                    // everything the page shows, recomputed only when the inputs change
-  const P = S.pf, mm = modelMap(), key = [P.ver, P.hver, S.qv, P.book, P.bench, P.nver, S.mf && S.mf.d ? 1 : 0, mm.asof, JSON.stringify(P.settings || null)].join("|");
+  const P = S.pf, mm = modelMap(), key = [P.ver, P.hver, S.qv, P.book, P.bench, P.nver, S.mf && S.mf.d ? 1 : 0, mm.asof, JSON.stringify(P.settings || null), P.xver].join("|");
   if (memo.key === key && memo.A) return memo.A;
   const today = todayStr(), splits = {}, divs = {}, closes = {}, techs = {}, hist = {};
   for (const [s, h] of Object.entries(P.hist)) if (h.ok) { splits[s] = h.splits; divs[s] = h.divs; closes[s] = { d: h.d, c: h.c }; techs[s] = h.tech; hist[s] = { d: h.d, c: h.c, v: h.v }; }
@@ -145,7 +159,16 @@ export function calc() {                                    // everything the pa
     waiting: holds.some((h) => !S.q[h.sym]), histReady: P.histState === "ready", rates, account: accountSize() };
   A.cur = tax[M.fy(today)] || null; A.headroom = A.cur ? A.cur.exemptLeft : rates.exempt;
   A.twr = tl ? M.twrStats(tl, bench) : null; A.dd = M.drawdown(tl); A.mvs = M.marketVsSelection(tl, nifty);
-  A.replay = A.histReady ? M.replay(holds, hist, P.benchData["^NSEI"] || null, betas) : [];
+  A.replay = A.histReady ? M.replay(holds, hist, P.benchData["^NSEI"] || null, betas) : []; A.hist = hist;
+  A.limits = { ...M.LIMIT_DEFAULTS, ...((P.settings || {}).limits || {}) }; A.base = A.account || T.val || 0;
+  const topS = holds.filter((h) => h.weight != null).sort((a, b) => b.weight - a.weight)[0], topSec = sectors.filter((x) => x.weight > 0).sort((a, b) => b.weight - a.weight)[0];
+  A.openRisk = holds.filter((h) => h.sl != null).reduce((a, h) => a + (h.risk || 0), 0);
+  A.lim = M.limitsCheck(A.limits, { base: A.base, day: T.day, ddNow: A.dd ? A.dd.now : null, openRisk: A.openRisk, topStock: topS ? [topS.sym, topS.weight] : null, topSector: topSec ? [topSec.name, topSec.weight] : null });
+  try { A.fx = A.histReady ? M.factorSplit(holds, hist, P.factors) : null; } catch { A.fx = null; }
+  try { A.vbt = A.histReady ? M.varBacktest(holds, hist) : null; } catch { A.vbt = null; }
+  A.ruin = M.riskOfRuin(realised, A.account, A.limits.dd);
+  const prev = {}; for (const h of holds) { const q = S.q[h.sym]; if (q && q.prev > 0) prev[h.sym] = q.prev; }
+  try { A.intra = M.intraday(holds, P.candles, prev); } catch { A.intra = null; }
   A.actions = actions(A);
   memo = { key, A };
   return A;
@@ -160,7 +183,7 @@ export function sellProblem(x) {                            // "" when the sell 
 // ── what needs you today: every check a desk runs on open positions, most urgent first ──
 function actions(A) {
   const SHORT = [[/^Stop hit/, "Stop hit"], [/^No stop/, "No stop"], [/^Stop within/, "Near stop"], [/^Results today/, "Results today"], [/^Results in/, "Results soon"], [/swing model/, "Model would sell"],
-    [/50-day/, "Below 50-day"], [/21-day/, "Below 21 EMA"], [/^Target/, "At target"], [/^Stalled/, "Stalled"], [/^Large/, "Large"], [/^Slow/, "Slow to exit"]];
+    [/50-day/, "Below 50-day"], [/21-day/, "Below 21 EMA"], [/^Target/, "At target"], [/^Stalled/, "Stalled"], [/^Large/, "Over limit"], [/^Slow/, "Slow to exit"], [/^Limit broken/, "Limit broken"]];
   const out = [], add = (lv, sym, t, d) => out.push({ lv, sym, t, d, s: (SHORT.find(([re]) => re.test(t)) || [0, t])[1] }), tot = A.T.val || 0;
   for (const h of A.holds) {
     const t = h.tech || {}, ltp = h.ltp; if (ltp == null) continue;
@@ -173,12 +196,13 @@ function actions(A) {
     else if (t.ema21 && ltp < t.ema21) add(2, h.sym, "Below its 21-day EMA", "The first trail most swing traders use.");
     if (h.target != null && ltp >= h.target) add(3, h.sym, "Target reached", `Last ${num(ltp)} against your target ${num(h.target)}. Book it or raise the stop.`);
     if (h.rMult != null && h.held != null && h.held >= 15 && h.rMult < 0.5) add(2, h.sym, `Stalled: ${h.held} days, under 0.5R`, "Money tied up that is not working. Time stops free it for the next setup.");
-    if (h.weight != null && h.weight > 20) add(1, h.sym, "Large position", `${num(h.weight, 1)}% of the portfolio in one stock.`);
+    if (A.limits.stock > 0 && h.weight != null && h.weight > A.limits.stock) add(1, h.sym, "Large position", `${num(h.weight, 1)}% of the portfolio in one stock; your limit is ${num(A.limits.stock, 0)}%.`);
     if (h.rk && h.rk.exitDays != null && h.rk.exitDays > 1) add(1, h.sym, "Slow to exit", `About ${num(h.rk.exitDays, 1)} days to sell at a fifth of its usual daily volume.`);
   }
   if (A.desk) for (const g of A.desk.groups) if (g.weight > 40) add(1, null, "Positions that move as one", `${g.syms.join(", ")}: ${num(g.weight, 0)}% of the money, and their daily moves are 0.6 or more correlated.`);
-  const heatBase = A.account || tot, open = A.holds.filter((h) => h.sl != null).reduce((a, h) => a + (h.risk || 0), 0);
-  if (heatBase && open / heatBase > 0.06) add(0, null, "Open risk is high", `${sh(open)} to your stops is ${num((open / heatBase) * 100, 1)}% of the ${A.account ? "account" : "portfolio"}; 6% is a common ceiling.`);
+  for (const l of A.lim) if (l.breach && l.k !== "stock") add(l.k === "sector" ? 1 : 0, null, `Limit broken: ${l.label.toLowerCase()}`,
+    l.k === "daily" ? `Down ${num(l.used, 1)}% today against your ${num(l.limit, 1)}% limit. Your rule: no new trades today.` : l.k === "dd" ? `${num(l.used, 1)}% below your high against a ${num(l.limit, 0)}% limit. Cut size until you are back above it.`
+      : l.k === "risk" ? `${sh(A.openRisk)} to your stops is ${num(l.used, 1)}% of the ${A.account ? "account" : "portfolio"}; your limit is ${num(l.limit, 0)}%.` : `${l.what} is ${num(l.used, 1)}% of the portfolio; your limit is ${num(l.limit, 0)}%.`);
   return out.sort((a, b) => a.lv - b.lv);
 }
 function grouped(items) {                                    // one line per stock: its most urgent check first, the rest named after it
@@ -209,6 +233,27 @@ function growth(A, h = 230) {
 function acctForm(A) {
   return `<form id="pfacct" class="pf-acct"><label class="f"><span>Trading account size (₹)</span><input name="size" inputmode="decimal" value="${A.account ? esc(String(A.account)) : ""}" placeholder="for example 500000" autocomplete="off"></label><button class="btn sm" type="submit"${S.pf.can_set ? "" : " disabled"}>Save</button><span class="err"></span></form>`;
 }
+function limitsCard(A) {
+  const P = S.pf, bar = (l) => { const f = Math.min(1, l.frac), c = l.breach ? DN : f >= 0.75 ? AMB : UP;
+    return `<div class="pf-lim${l.on ? "" : " off"}"><div><b>${l.label}</b><span>${l.on ? `${num(l.used, 1)}% of ${num(l.limit, l.limit % 1 ? 1 : 0)}%` : "off"}</span></div><div class="t"><i style="width:${(f * 100).toFixed(0)}%;background:${c}"></i></div><small>${l.on ? (l.breach ? `<span class="dn">Broken</span> · ${esc(l.what)}` : `room ${num(l.room, 1)} points · ${esc(l.what)}`) : esc(l.what)}</small></div>`; };
+  const f = (l, k, hi) => `<label class="f"><span>${l}</span><input name="${k}" type="number" min="0" max="${hi}" step="0.5" value="${esc(A.limits[k])}" inputmode="decimal"></label>`;
+  return `<div class="card pad">${A.lim.map(bar).join("")}<details class="pf-limed"${P.limOpen ? " open" : ""}><summary>Change limits</summary><form id="pflimits" class="form"><div class="g2">${f("Daily loss %", "daily", 50)}${f("Fall from peak %", "dd", 90)}${f("Open risk to stops %", "risk", 100)}${f("One stock %", "stock", 100)}${f("One sector %", "sector", 100)}</div>
+    <div class="err"></div><button class="btn sm pri" type="submit"${P.can_set ? "" : " disabled"}>Save limits</button><div class="mini">Percentages of your account size (of holdings if no size is set). 0 switches a limit off. A stop hit, a target reached and the daily loss limit also go to Telegram during market hours.</div></form></details></div>`;
+}
+export async function saveLimits(form) {
+  const P = S.pf, err = form.querySelector(".err"), r = Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, Number(v)]));
+  if (Object.values(r).some((v) => !isFinite(v) || v < 0)) { if (err) err.textContent = "Every limit must be a number, zero or more."; return; }
+  try { const d = await api("/api/portfolio/settings", { method: "POST", body: JSON.stringify({ limits: r }) }); P.settings = { ...(P.settings || {}), limits: d.limits }; P.limOpen = false; toast("Limits saved"); paint(); }
+  catch (e) { if (err) err.textContent = e.message; }
+}
+function todayLive(A) {
+  const P = S.pf, I = A.intra;
+  if (!I) return `<div class="card"><div class="note">${P.iState === "loading" || P.iState === "idle" ? "Loading five-minute prices from Angel One…" : "No five-minute prices for your holdings right now. The curve needs Angel One's feed and at least one holding it lists."}</div></div>`;
+  const con = A.holds.filter((h) => I.by[h.sym]).map((h) => [h.sym, I.by[h.sym][I.by[h.sym].length - 1]]).sort((a, b) => b[1] - a[1]);
+  return `<div class="card pad">${lineChart(I.t, [{ n: "P&L", c: I.last >= 0 ? "#36C68B" : "#F0626B", v: I.pnl, fill: true, w: 2 }], { h: 200, fmt: (v) => shs(v), hlines: [[0, "#8C96A8"]] })}
+    <div class="mini">${nice(I.day)} · ${I.n} of ${A.holds.length} holdings · high <b class="up">${shs(I.hi)}</b> at ${I.hiAt} · low <b class="dn">${shs(I.lo)}</b> at ${I.loAt} · five-minute prices from Angel One${mktOpen() ? ", refreshed every five minutes" : ""}</div></div>
+    <div class="card pad" style="margin-top:10px">${hbars(con.slice(0, 5).concat(con.slice(-5).filter((x) => !con.slice(0, 5).includes(x))).map(([s2, v]) => ({ l: esc(s2), v, c: v >= 0 ? UP : DN })), (v) => shs(v))}</div>`;
+}
 export async function saveAccount(form) {
   const P = S.pf, err = form.querySelector(".err"), v = Number(String(new FormData(form).get("size") || "").replace(/[,₹\s]/g, ""));
   if (!(v > 0)) { if (err) err.textContent = "Enter the money you trade with, in rupees."; return; }
@@ -231,9 +276,11 @@ function overview(A) {
   const rsk = D ? hbars(D.rows.slice(0, 8).map((r) => ({ l: esc(r.sym), v: r.riskShare, c: r.riskShare > 1.5 * r.weight ? DN : AMB }))) : `<div class="note">${A.histReady ? "Needs about three months of prices for your holdings." : "Loading price history…"}</div>`;
   return kpis(k.slice(0, 4)) + kpis(k.slice(4)) + (T.nValid < T.n && !A.waiting ? '<div class="note">Some holdings have no live price right now and are left out of the totals.</div>' : "") +
     `<div class="pf-2 wide"><div>${sec("What needs you today", (() => { const g = grouped(A.actions).length; return `${g} item${g === 1 ? "" : "s"} · most urgent first`; })())}<div class="card pad">${actionList(A.actions, 8)}</div></div>
-      <div>${sec("Account")}<div class="card pad">${acctForm(A)}<div class="mini">Used for exposure, cash and open risk. Saved with your portfolio, never sent anywhere else.</div></div>
+      <div>${sec("Your limits", `${A.lim.filter((l) => l.breach).length} broken`)}${limitsCard(A)}
+        ${sec("Account")}<div class="card pad">${acctForm(A)}<div class="mini">Used for limits, exposure and cash. Saved with your portfolio, never sent anywhere else.</div></div></div></div>
+    <div class="pf-2 wide"><div>${sec("Today, as it happened", "the portfolio's rupee P&L through the session, and what moved it")}${todayLive(A)}</div><div>${sec("Today's movers")}<div class="card">${movers}</div>
         ${sec("Where the risk sits", "share of the portfolio's daily swings")}<div class="card pad">${rsk}</div></div></div>
-    <div class="pf-2 wide"><div>${sec("Growth of your money", "value, money put in, and the index with identical buys and sells")}${growth(A)}</div><div>${sec("Today's movers")}<div class="card">${movers}</div></div></div>
+    ${sec("Growth of your money", "value, money put in, and the index with identical buys and sells")}${growth(A)}
     <div class="pf-2"><div>${sec("Sector allocation")}<div class="card pad">${donut(A.sectors.filter((s) => s.weight > 0).map((s) => ({ n: s.name, w: s.weight, c: A.scol[s.name] })), sh(T.val))}</div></div>
       <div>${sec("Headlines on your holdings", "last " + esc(S.pf.nDays))}${headlines(A)}</div></div>`;
 }
@@ -284,6 +331,60 @@ function blotter(A) {
   }), [1, 2, 3, 4, 5, 7, 9], "stick");
   return `<div class="only-m card">${phone}</div><div class="only-d">${desk}</div>`;
 }
+export async function whatIf() {                             // the pre-trade check: add a buy on paper and see the portfolio after it, before any money moves
+  const P = S.pf, w = P.wi, sy = String(w.sym || "").toUpperCase().replace(/[^A-Z0-9&_-]/g, ""), qty = Number(w.qty), stop = Number(w.stop) || 0; let price = Number(w.price) || 0;
+  P.wiErr = ""; P.wiRes = null;
+  if (!sy || !(qty > 0)) { P.wiErr = "Give the stock and how many shares."; return paint(); }
+  P.wiState = "loading"; paint();
+  try {
+    if (!S.q[sy] || !S.q[sy].ok) { const d = await api("/api/quotes?s=" + encodeURIComponent(sy)); if (d.quotes[0]) S.q[sy] = d.quotes[0]; }
+    if (!(price > 0)) price = S.q[sy] && S.q[sy].ok ? S.q[sy].price : 0;
+    if (!(price > 0)) throw new Error(sy + " was not found on NSE. Check the ticker, or type the entry price.");
+    if (stop && stop >= price) throw new Error("The stop must be below the entry price for a long trade.");
+    let hx = P.hist[sy] && P.hist[sy].ok ? P.hist[sy] : (P.wiHist || {})[sy];
+    if (!hx) { const d = await api("/api/history?range=10y&s=" + encodeURIComponent(sy)), h = d.history[0]; if (h && h.ok) { hx = { ...h, tech: M.tech(h) }; P.wiHist = { ...(P.wiHist || {}), [sy]: hx }; } }
+    const A = calc(), cost = qty * price, old = A.holds.find((h) => h.sym === sy), sector = (old && old.sector) || (P.sectors || {})[sy] || "Unclassified";
+    const H2 = A.holds.filter((h) => h.value > 0).map((h) => (h.sym === sy ? { ...h, qty: h.qty + qty, value: h.value + cost } : { ...h }));
+    if (!old) H2.push({ sym: sy, sector, qty, value: cost, ltp: price, tech: hx ? hx.tech : null });
+    const tot2 = H2.reduce((a, h) => a + h.value, 0), hist2 = { ...A.hist }; if (hx) hist2[sy] = { d: hx.d, c: hx.c, v: hx.v };
+    for (const h of H2) h.weight = (h.value / tot2) * 100;
+    let D2 = null; try { D2 = M.deskRisk(H2, hist2, A.nifty); } catch { D2 = null; }
+    const secW = (HH, t) => { const m = {}; for (const h of HH) m[h.sector] = (m[h.sector] || 0) + h.value; return Object.entries(m).map(([k, v]) => [k, (v / t) * 100]).sort((a, b) => b[1] - a[1]); };
+    const sw1 = secW(A.holds.filter((h) => h.value > 0), A.T.val || 1), sw2 = secW(H2, tot2), top2 = H2.slice().sort((a, b) => b.weight - a.weight)[0], risk2 = A.openRisk + (stop ? qty * (price - stop) : 0);
+    const base2 = A.account || tot2, lim2 = M.limitsCheck(A.limits, { base: base2, day: A.T.day, ddNow: A.dd ? A.dd.now : null, openRisk: risk2, topStock: [top2.sym, top2.weight], topSector: sw2[0] });
+    const mine2 = H2.find((h) => h.sym === sy), r1 = A.desk ? A.desk.rows.find((r) => r.sym === sy) : null, r2 = D2 ? D2.rows.find((r) => r.sym === sy) : null, u = A.model.by[sy] || null, resDays = u && u.res ? M.daysBetween(A.today, u.res.slice(0, 10)) : null;
+    const warn = [];
+    for (const l of lim2) { const was = A.lim.find((x) => x.k === l.k); if (l.breach) warn.push([0, `${was && was.breach ? "Still breaks" : "Breaks"} your ${l.label.toLowerCase()} limit: ${num(l.used, 1)}% against ${num(l.limit, l.limit % 1 ? 1 : 0)}%.`]); }
+    if (A.account && A.T.inv + cost > A.account) warn.push([0, `Needs ${sh(cost)} but only about ${sh(Math.max(0, A.account - A.T.inv))} of the account is free.`]);
+    if (!stop) warn.push([1, "No stop given: the open-risk numbers below leave this trade out."]);
+    if (resDays != null && resDays >= 0 && resDays <= 5) warn.push([1, `Results ${resDays === 0 ? "today" : "in " + resDays + " day" + (resDays > 1 ? "s" : "")} (${nice(u.res.slice(0, 10))}): the price can gap past a stop.`]);
+    if (u && u.rl > KEEP_RANK) warn.push([1, `The swing model ranks it ${u.rl} of ${A.model.n} tonight, outside the top ${KEEP_RANK} it keeps.`]);
+    if (r2 && r2.exitDays > 1) warn.push([1, `About ${num(r2.exitDays, 1)} days to sell at a fifth of its usual volume.`]);
+    if (D2 && A.desk && r2 && r2.riskShare > 1.5 * mine2.weight) warn.push([1, `It would carry ${num(r2.riskShare, 1)}% of the risk on ${num(mine2.weight, 1)}% of the money.`]);
+    if (!hx) warn.push([2, "No price history for this stock, so the risk rows could not include it."]);
+    const g = (L, k) => L.find((x) => x.k === k), secOf = (sw) => (sw.find((x) => x[0] === sector) || [0, 0])[1];
+    P.wiRes = { sym: sy, qty, price, stop, cost, sector, warn, ok: !warn.some((x) => x[0] === 0), rows: [
+      [`${sy} in the portfolio`, old ? pct(old.weight) : "not held", pct(mine2.weight), mine2.weight > A.limits.stock && A.limits.stock > 0],
+      [`${sector} sector`, pct(secOf(sw1)), pct(secOf(sw2)), A.limits.sector > 0 && secOf(sw2) > A.limits.sector],
+      ["Money in stocks", A.account ? pct((A.T.val / A.account) * 100, 0) : sh(A.T.val), A.account ? pct((tot2 / A.account) * 100, 0) : sh(tot2), A.account ? tot2 > A.account : false],
+      ["Open risk to stops", pct(g(A.lim, "risk").used), pct(g(lim2, "risk").used), g(lim2, "risk").breach],
+      ["1-day VaR, 95%", A.desk ? sh(A.desk.var95) : "—", D2 ? sh(D2.var95) : "—", false], ["Expected shortfall, 95%", A.desk ? sh(A.desk.es95) : "—", D2 ? sh(D2.es95) : "—", false],
+      ["Volatility, a year", A.desk ? pct(A.desk.vol) : "—", D2 ? pct(D2.vol) : "—", false], ["Beta to NIFTY 50", A.desk && A.desk.beta != null ? num(A.desk.beta, 2) : "—", D2 && D2.beta != null ? num(D2.beta, 2) : "—", false],
+      [`${sy}'s share of the risk`, r1 ? pct(r1.riskShare) : "—", r2 ? pct(r2.riskShare) : "—", !!(r2 && r2.riskShare > 1.5 * mine2.weight)],
+      ["Loss if this stop is hit", "—", stop ? `${sh(qty * (price - stop))} · ${pct(((qty * (price - stop)) / base2) * 100, 2)}` : "no stop", false]] };
+    P.wiState = "ready";
+  } catch (e) { P.wiErr = e.message === "signed out" ? "" : e.message; P.wiState = "idle"; }
+  paint();
+}
+function whatIfCard(A) {
+  const P = S.pf, w = P.wi, R = P.wiRes, inp = (l, k, ph, mode = "decimal") => `<label class="f"><span>${l}</span><input data-pf="wi.${k}" value="${esc(w[k])}" inputmode="${mode}" placeholder="${ph}" autocomplete="off" spellcheck="false"${k === "sym" ? ' style="text-transform:uppercase"' : ""}></label>`;
+  let out = `<div class="card pad"><div class="g4">${inp("Stock", "sym", "for example SBIN", "text")}${inp("Shares", "qty", "0")}${inp("Entry price (₹)", "price", "last price if empty")}${inp("Stop-loss (₹)", "stop", "none")}</div>
+    <div class="ctl" style="margin:12px 0 0"><button class="btn pri sm" data-act="pfwhatif"${P.wiState === "loading" ? " disabled" : ""}>${P.wiState === "loading" ? "Checking…" : "Check this trade"}</button>${P.wiErr ? `<span class="dn">${esc(P.wiErr)}</span>` : ""}</div>`;
+  if (R) out += `<div class="pf-wi ${R.ok ? "ok" : "no"}"><b>${R.ok ? "Inside your limits" : "Breaks a limit"}</b><span>${esc(R.sym)} · ${q4(R.qty)} shares at ${num(R.price)} · ${sh(R.cost)}${R.stop ? " · stop " + num(R.stop) : ""}</span></div>` +
+    (R.warn.length ? `<div class="flags" style="margin-top:10px">${R.warn.map(([lv, t]) => `<div class="fl ${LV[lv]}"><span>${esc(t)}</span></div>`).join("")}</div>` : "") +
+    `<table class="tb pf-wit"><thead><tr><th></th><th class="r">Now</th><th class="r">After this buy</th></tr></thead><tbody>${R.rows.map(([l, a, b, bad]) => `<tr><td>${esc(l)}</td><td class="r">${a}</td><td class="r"><b class="${bad ? "dn" : ""}">${b}</b></td></tr>`).join("")}</tbody></table>`;
+  return out + "</div>";
+}
 function positions(A) {
   const P = S.pf, secs = [...new Set(A.holds.map((h) => h.sector))].sort(), nStop = A.holds.filter((h) => h.sl != null).length;
   const ctl = `<div class="ctl"><select data-pf="sort" aria-label="Sort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}"${P.sort === k ? " selected" : ""}>${v[0]}</option>`).join("")}</select>
@@ -295,20 +396,38 @@ function positions(A) {
       kpi("Dropped by the model", String(A.holds.filter((h) => h.model && h.model.rl > KEEP_RANK).length), `ranked outside the top ${KEEP_RANK} tonight`)]) +
     ctl + waitHist(A) + `<div id="pf-hl">${blotter(A)}</div>` +
     '<div class="note">Open R is the profit in units of the risk you took (average cost minus stop). Risk is this stock\'s share of the portfolio\'s daily swings: red when it is more than one and a half times its weight. Stop shows its distance from the last price, in % and in days\' ranges (ATR). Swing model is the Arka model\'s rank of the stock among all F&amp;O stocks tonight; the model sells a long once it falls outside the top 80. Next 5 days is one expected move from the last 20 days\' volatility (about two moves in three stay inside it) and the next results date when the model file has one (F&amp;O stocks only). Tap a stock for its buys, stop, target and selling.</div>' +
+    sec("Pre-trade check", "add a buy on paper: what it does to your risk and your limits, before you place it") + whatIfCard(A) +
     sec("Position size calculator", "how many shares to buy so a stop-out costs exactly the risk you choose") +
     `<div class="card pad"><div class="g4">${inp("Trading capital (₹)", "cap", cap)}${inp("Risk per trade (%)", "risk", "1")}${inp("Entry price (₹)", "entry", "0.00")}${inp("Stop-loss (₹)", "stop", "0.00")}</div><div id="pf-ps">${psOut(A)}</div></div>`;
+}
+function factorView(A) {
+  const P = S.pf, X = A.fx, head = sec("Factor risk", "how much of your risk is the market, styles and sectors, and how much is your own stock picks");
+  if (!X) return head + note(P.fState === "missing" ? "The factor file is not in the repository yet. It is written by the next Arka Model run (tonight); this section fills in after that." : P.fState === "ready" ? (A.histReady ? "Needs about six months of prices for your holdings." : "Loading price history…") : "Loading the factor file…");
+  const style = X.fac.filter((f) => !f.sector), secs = X.fac.filter((f) => f.sector).sort((a, b) => Math.abs(b.share) - Math.abs(a.share)), mk = style.find((f) => f.k === "MKT");
+  const says = { MKT: (e) => `Moves ${num(e, 2)}% for each 1% in the F&O market.`, MOM: (e) => (e > 0.15 ? "Tilted to recent winners." : e < -0.15 ? "Tilted to recent losers: a dip-buyer's book." : "No momentum tilt."),
+    SIZE: (e) => (e > 0.15 ? "Tilted to smaller, less traded names." : e < -0.15 ? "Tilted to the largest names." : "No size tilt."), VOL: (e) => (e > 0.15 ? "Tilted to high-volatility names." : e < -0.15 ? "Tilted to calm names." : "No volatility tilt.") };
+  return head + kpis([kpi("Factor risk", pct(X.factorShare, 0), "explained by the market, styles and sectors"), kpi("Stock-specific risk", pct(X.specShare, 0), "your own picks; diversifies as you add names", X.specShare > 60 ? "am" : ""),
+      kpi("Market alone", mk ? pct(mk.share, 0) : "—", mk ? `exposure ${num(mk.exp, 2)}` : ""), kpi("Styles · sectors", `${pct(Math.abs(X.styleShare - (mk ? mk.share : 0)) < 0.5 ? 0 : X.styleShare - (mk ? mk.share : 0), 0)} · ${pct(X.sectorShare, 0)}`, `model volatility ${pct(X.vol)} a year`)]) +
+    `<div class="pf-2"><div>${tbl(["Style factor", "Your exposure", "Share of risk", "What it tells you"], style.map((f) => [f.name, num(f.exp, 2), pct(f.share), says[f.k](f.exp)]), [1, 2])}</div>
+      <div>${secs.length ? tbl(["Sector factor", "Your exposure", "Share of risk"], secs.slice(0, 8).map((f) => [esc(f.name), num(f.exp, 2), pct(f.share)]), [1, 2]) : note("None of your sectors has four or more F&O stocks to build a sector factor from.")}</div></div>` +
+    tbl(["Stock", "Weight", "Market", "Momentum", "Small size", "High volatility", "Own sector", "Explained (R²)", "Stock-specific volatility"], X.rows.map((r) => (!r.ok ? [sym(r.sym), pct(r.w), "—", "—", "—", "—", "—", "—", "too little history"] :
+      [sym(r.sym) + sub(esc(r.sector)), pct(r.w), num(r.ex.MKT, 2), num(r.ex.MOM, 2), num(r.ex.SIZE, 2), num(r.ex.VOL, 2), r.ex["SEC:" + r.sector] == null ? "—" : num(r.ex["SEC:" + r.sector], 2), r.r2 == null ? "—" : pct(r.r2 * 100, 0), pct(r.specVol, 0)])), [1, 2, 3, 4, 5, 6, 7, 8], "stick") +
+    `<div class="note">Built from the ${P.factors.n} F&amp;O stocks, to ${nice(X.asof)}, over ${X.days} sessions. Market is the equal-weight return of that universe. Momentum, small size and high volatility are each the best third minus the worst third, ranked the evening before. A sector factor is the sector's return minus the market's. Each of your stocks is regressed on these; what the factors do not explain is stock-specific and is treated as independent between stocks, so the two parts add to 100%. A model built on our own data, far simpler than a commercial one: read it for direction, not decimals.</div>`;
 }
 function riskView(A) {
   const D = A.desk, R = A.risk, holds = A.holds, tot = A.T.val || 0;
   let out = "";
   if (!D) return note(A.histReady ? "Risk numbers need about three months of price history for your holdings." : "Loading price history…");
-  out += sec("Risk at a glance", `today's positions over the last ${D.days} sessions`) + kpis([kpi("Volatility", pct(D.vol), "a year, from daily swings"), kpi("1-day VaR", sh(D.var95), `95% · 99%: ${sh(D.var99)}`, "dn"),
+  out += sec("Risk at a glance", `today's positions over the last ${D.days} sessions`) + kpis([kpi("Volatility", pct(D.vol), "a year, from daily swings"), kpi("1-day VaR", sh(D.var95), `95%, from history · bell-curve ${sh(D.varP95)} · 99% ${sh(D.var99)}`, "dn"),
     kpi("Expected shortfall", sh(D.es95), `average of the worst 5% of days · worst 1%: ${sh(D.es99)}`, "dn"), kpi("Beta to NIFTY 50", D.beta == null ? "—" : num(D.beta, 2), D.betaExp != null ? "beta-adjusted " + sh(D.betaExp) : ""),
     kpi("Diversification ratio", D.divRatio == null ? "—" : num(D.divRatio, 2), "above 1.3 means the stocks offset each other well", D.divRatio != null && D.divRatio < 1.15 ? "am" : ""), kpi("Max fall, last year", R ? pc(R.mdd, 1) : "—", "today's weights, peak to trough", "dn"),
-    kpi("Largest risk share", D.rows[0] ? `${esc(D.rows[0].sym)} ${pct(D.rows[0].riskShare)}` : "—", D.rows[0] ? `weight ${pct(D.rows[0].weight)}` : ""), kpi("Positions that move as one", String(D.groups.length), D.groups.length ? D.groups.map((g) => g.syms.length + " stocks, " + num(g.weight, 0) + "%").join(" · ") : "no pair above 0.6 correlation")]);
-  out += sec("Where the risk sits", "each stock's share of the portfolio's daily swings, against its share of the money") +
-    tbl(["Stock", "Weight", "Risk share", "Risk ÷ weight", "Volatility", "Beta", "Of a day's volume", "12-month momentum"], D.rows.map((r) => [sym(r.sym) + sub(esc(r.sector)), pct(r.weight), `<b class="${r.riskShare > 1.5 * r.weight ? "dn" : ""}">${pct(r.riskShare)}</b>`,
-      r.weight ? num(r.riskShare / r.weight, 2) + "×" : "—", pct(r.vol, 0), r.beta == null ? "—" : num(r.beta, 2), r.ofVol == null ? "—" : `<span class="${r.exitDays > 1 ? "am" : ""}">${volShare(r.ofVol)}</span>` + (r.exitDays > 1 ? sub(num(r.exitDays, 1) + " days to exit") : ""), r.mom == null ? "—" : `${col(r.mom)}${pc0(r.mom)}</span>`]), [1, 2, 3, 4, 5, 6, 7], "stick");
+    kpi("Active risk", D.te == null ? "—" : pct(D.te), "forecast gap to NIFTY 50, a year"), kpi("Positions that move as one", String(D.groups.length), D.groups.length ? D.groups.map((g) => g.syms.length + " stocks, " + num(g.weight, 0) + "%").join(" · ") : "no pair above 0.6 correlation")]);
+  if (A.vbt) out += `<div class="card pad pf-mvs"><b>Was the VaR honest?</b><span>Over the last ${A.vbt.n} sessions, today's holdings lost more than their 95% VaR on <b class="${A.vbt.breaches > 1.6 * A.vbt.expected ? "dn" : ""}">${A.vbt.breaches} days</b>; an honest 95% VaR is beaten on about ${num(A.vbt.expected, 0)}. ${A.vbt.breaches > 1.6 * A.vbt.expected ? "It has been understating your risk: lean on the expected shortfall and the crash replays." : A.vbt.breaches < 0.5 * A.vbt.expected ? "It has been cautious lately." : "That is in line."}</span></div>`;
+  out += sec("Limits", "your own rules and the room left") + tbl(["Limit", "Now", "Your limit", "Room", "What it measures"], A.lim.map((l) => [l.label, `<b class="${l.breach ? "dn" : ""}">${num(l.used, 1)}%</b>`, l.on ? num(l.limit, l.limit % 1 ? 1 : 0) + "%" : "off", !l.on ? "—" : l.breach ? '<span class="dn">Broken</span>' : num(l.room, 1) + " points", esc(l.what)]), [1, 2, 3]);
+  out += factorView(A);
+  out += sec("Where the risk sits", "each stock's share of the portfolio's daily swings and of the gap to NIFTY 50, against its share of the money") +
+    tbl(["Stock", "Weight", "Risk share", "Risk ÷ weight", "Active risk share", "Volatility", "Beta", "Of a day's volume", "12-month momentum"], D.rows.map((r) => [sym(r.sym) + sub(esc(r.sector)), pct(r.weight), `<b class="${r.riskShare > 1.5 * r.weight ? "dn" : ""}">${pct(r.riskShare)}</b>`,
+      r.weight ? num(r.riskShare / r.weight, 2) + "×" : "—", r.activeShare == null ? "—" : pct(r.activeShare), pct(r.vol, 0), r.beta == null ? "—" : num(r.beta, 2), r.ofVol == null ? "—" : `<span class="${r.exitDays > 1 ? "am" : ""}">${volShare(r.ofVol)}</span>` + (r.exitDays > 1 ? sub(num(r.exitDays, 1) + " days to exit") : ""), r.mom == null ? "—" : `${col(r.mom)}${pc0(r.mom)}</span>`]), [1, 2, 3, 4, 5, 6, 7, 8], "stick");
   if (D.groups.length) out += sec("Positions that move as one", "linked when their daily moves are 0.6 or more correlated") + `<div class="card pad"><div class="flags">${D.groups.map((g) => `<div class="fl ${g.weight > 40 ? "alert" : "watch"}"><b>${g.syms.map(esc).join(", ")}</b><span>${num(g.weight, 1)}% of the money behaves like one position.</span></div>`).join("")}</div></div>`;
   out += sec("Past crashes on today's holdings", "each stock's own move where it was listed then; otherwise its beta times NIFTY's move");
   out += A.replay.length ? tbl(["Scenario", "When", "NIFTY 50", "Your estimated impact", "% of value", "Biggest hit", "Method"], A.replay.map((r) => [esc(r.name), `${nice(r.from)} to ${nice(r.to)}`, `<span class="dn">${pc(r.nifty, 1)}</span>`, `${col(r.impact)}${shs(r.impact)}</span>`,
@@ -357,7 +476,14 @@ function performance(A) {
     sec("Monthly returns", "time-weighted, %") + monthHeat(m) + (beat != null ? `<div class="note">Beat ${esc(A.benchName)} in ${beat} of ${months.length} months (partial first and current months included).</div>` : "") +
     sec("What drove your returns", "unrealised + realised + estimated dividends") + `<div class="pf-2"><div class="card pad">${hbars(show.map(([s, v]) => ({ l: esc(s), v, c: v >= 0 ? UP : DN })), (v) => shs(v))}</div>
       <div class="card pad">${hbars(Object.entries(bySec).sort((a, b) => b[1] - a[1]).map(([s, v]) => ({ l: esc(s), v, c: v >= 0 ? UP : DN })), (v) => shs(v))}</div></div>`;
-  return out + journalView(A) + recorded();
+  return out + journalView(A) + ruinView(A) + recorded();
+}
+function ruinView(A) {
+  const head = sec("Risk of ruin", "your own closed trades, re-drawn at random for the next 100 trades"), Z = A.ruin;
+  if (!Z) return head + note(!A.account ? "Set your account size on Overview to see this." : !(A.limits.dd > 0) ? "Set a fall-from-peak limit on Overview to see this." : "Needs 10 closed trades. It then shows the chance of hitting your fall-from-peak limit if you keep trading the way you have.");
+  return head + kpis([kpi(`Chance of a ${num(A.limits.dd, 0)}% fall`, pct(Z.ruin, Z.ruin < 10 ? 1 : 0), `in the next ${Z.nTrades} trades`, Z.ruin > 25 ? "dn" : Z.ruin > 10 ? "am" : "up"), kpi("Typical result", pc(Z.median, 1), `on the account · 1 in 20 worse than ${pc(Z.p5, 1)}`, tone(Z.median)),
+      kpi("Typical worst fall", pc(Z.ddMedian, 1), `1 in 20 paths fall ${pc(Z.ddBad, 1)}`, "dn"), kpi("Position size used", pct(Z.f, 0), `of the account · from ${Z.n} closed trades`)]) +
+    `<div class="note">${Z.sims.toLocaleString("en-IN")} paths, each drawing ${Z.nTrades} of your past trade results at random at your usual position size. It assumes your next trades look like your past ones and come one at a time; with ${Z.n} trades to draw from${Z.n < 30 ? ", this is a rough guide until you have 30 or more" : ""}. Not a forecast.</div>`;
 }
 function journalView(A) {
   const J = A.journal; let out = sec("Trade journal", "from the sells you recorded; each matched buy counts as one trade");
@@ -489,7 +615,7 @@ export function report() {
   a.download = `arka_portfolio_review_${A.today.slice(0, 4)}_${A.today.slice(5, 7)}.html`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   toast("Downloaded " + a.download);
 }
-export const partial = { ps: ["pf-ps", psOut], st: ["pf-st", stOut], find: ["pf-hl", blotter] };
+export const partial = { ps: ["pf-ps", psOut], st: ["pf-st", stOut], find: ["pf-hl", blotter], wi: ["pf-none", () => ""] };      // the pre-trade boxes do not repaint the page while you type
 
 export function page() {
   const P = S.pf; resetCharts();
@@ -510,7 +636,7 @@ export function page() {
   const empty = !A.holds.length && !["Ledger", "Tax & income", "Performance"].includes(view);
   return `<div class="pf">${head(`${T.n} holding${T.n === 1 ? "" : "s"} · ${A.sectors.filter((s) => s.name !== "Unclassified").length} sectors · against ${esc(A.benchName)}`, hero + pills)}${
     empty ? note(`No open positions${P.book !== M.ALL ? " in " + esc(P.book) : ""}. Realised trades and tax are under Tax &amp; income; add buys under Ledger.`) : VIEW[view](A)}
-    <div class="note" style="padding:16px 2px">Prices and history from Yahoo Finance; they can trail the exchange. Model ranks and results dates from tonight's Arka model file. Sectors use the Arka sector map. P&amp;L excludes brokerage, taxes and charges. Information, not investment advice.</div></div>`;
+    <div class="note" style="padding:16px 2px">${S.live ? "Prices are live from Angel One; history is from Yahoo Finance." : "Prices and history from Yahoo Finance; they can trail the exchange."} Model ranks and results dates from tonight's Arka model file. Sectors use the Arka sector map. P&amp;L excludes brokerage, taxes and charges. Information, not investment advice.</div></div>`;
 }
 
 // ── the holding inside the stock sheet: numbers, levels, stop and target, sell, the buys ──
