@@ -23,7 +23,8 @@ async function load(force) {
   try { const d = await api(`/api/angel?op=candles&s=${encodeURIComponent(ST.sym)}&i=${tf.fine}&days=${tf.days}`), F = O.clean(d);
     if (F.t.length < 10) throw new Error("Angel One sent too few candles for " + ST.sym + ".");
     ST.data[k] = { at: Date.now(), F, B: O.aggregate(F, tf.mins) }; ST.state = "ready"; }
-  catch (e) { ST.err = e.message === "signed out" ? "" : /No Angel One token/.test(e.message) ? `${ST.sym} is not in Angel One's NSE list. Check the ticker.` : e.message; ST.state = "idle"; }
+  catch (e) { const miss = /No Angel One token/.test(e.message); ST.err = e.message === "signed out" ? "" : miss ? `${ST.sym} is not in the site's ticker list.` : e.message; ST.state = "idle";
+    if (miss) { ST.near = []; const sym = ST.sym; api("/api/angel?op=find&q=" + encodeURIComponent(sym.slice(0, Math.max(3, Math.min(5, sym.length - 2))))).then((d) => { if (sym === ST.sym) { ST.near = d.hits || []; paint(); } }).catch(() => {}); } }
   paint();
 }
 function loadX() {                                           // what every share has, options or not: daily candles (52-week levels, gaps), NSE delivery figures and reported bulk and block deals
@@ -49,7 +50,7 @@ async function loadBook() {
   if (ST.view === "live") paint(); else { if (el) el.innerHTML = bookHtml(); if (tp) tp.innerHTML = tapeHtml(); }
 }
 function tick() { ST.n++; if (S.tab !== "oflow" || !ST.sym || document.hidden) return; const open = mktOpen(); if (open ? ST.n % POLL === 0 : !ST.book && ST.n % 5 === 0) loadBook(); }
-export function open(sym) { ST.sym = String(sym || "").toUpperCase().replace(/[^A-Z0-9&_-]/g, ""); ST.book = null; ST.bookErr = ""; if (ST.sym) { load(); loadBook(); loadOpt(); loadX(); } paint(); }
+export function open(sym) { ST.sym = String(sym || "").toUpperCase().replace(/[^A-Z0-9&_-]/g, ""); ST.book = null; ST.bookErr = ""; ST.near = []; sugN++; if (ST.sym) { load(); loadBook(); loadOpt(); loadX(); } paint(); }
 export function act(name, el) {
   if (name === "oftf") { ST.tf = el.dataset.v; ST.range = "all"; if (ST.view === "live") ST.view = "chart"; load(); return paint(); }
   if (name === "ofview") { ST.view = el.dataset.v; return paint(); }
@@ -57,6 +58,13 @@ export function act(name, el) {
   if (name === "ofpick") return open(el.dataset.s);
   if (name === "ofrefresh") { load(true); loadBook(); return; }
   if (name === "ofbar") { const D = ST.data[key()], i = +el.dataset.i; if (!D) return; if (ST.view === "live") { ST.view = "chart"; paint(); } const j = el.dataset.j != null ? +el.dataset.j : D.B.from.findIndex((f, k) => i >= f && i <= D.B.to[k]); if (j >= 0) setTimeout(() => hdFocus(ckey(), j), 0); return; }      // a table row: bring that bar to the middle of the chart
+}
+const SER = { BE: "trade-to-trade", BZ: "trade-to-trade", SM: "SME", ST: "SME", SZ: "SME" };
+const sugHtml = (hits) => hits.map((h) => `<button type="button" data-act="ofpick" data-s="${esc(h.s)}"><b>${esc(h.s)}</b>${h.t ? `<small>${esc(SER[h.t] || h.t)}</small>` : ""}</button>`).join("");
+let sugT = 0, sugN = 0;
+export function type(el) {                                    // suggestions under the ticker box while typing: tickers that start with, or contain, the letters
+  const q = el.value.toUpperCase().replace(/[^A-Z0-9&_-]/g, ""), box = document.getElementById("of-sug"); clearTimeout(sugT); if (!box) return; if (q.length < 2) { box.innerHTML = ""; return; }
+  sugT = setTimeout(async () => { const n = ++sugN; try { const d = await api("/api/angel?op=find&q=" + encodeURIComponent(q)); if (n !== sugN || !document.getElementById("of-sug")) return; document.getElementById("of-sug").innerHTML = d.hits && d.hits.length ? sugHtml(d.hits) : `<span>No NSE ticker has “${esc(q)}” in it</span>`; } catch { /* the box simply stays empty */ } }, 140);
 }
 export function input(el) { if (el.dataset.of === "range") ST.range = el.value; if (el.dataset.of === "anchor") ST.anchor = el.value; paint(); }
 export function submit(form) { const v = new FormData(form).get("sym"); if (!String(v || "").trim()) return toast("Type a stock's NSE ticker"); open(v); }
@@ -160,7 +168,7 @@ const EVN = { ABS: "Absorption", REJ: "Rejection", EXH: "Exhaustion", TRAP: "Tra
 export function page() {
   if (!ST.timer) ST.timer = setInterval(tick, 1000);
   const daily = ST.tf === "1D", RG = daily ? RANGES.day : RANGES.intra, live = ST.view === "live";
-  const find = `<form id="offind" class="of-find"><input name="sym" value="${esc(ST.sym)}" placeholder="NSE ticker, for example SBIN" aria-label="NSE ticker" autocomplete="off" spellcheck="false" autocapitalize="characters"><button class="btn pri" type="submit">Open</button></form>`;
+  const find = `<form id="offind" class="of-find"><input name="sym" value="${esc(ST.sym)}" placeholder="NSE ticker, for example SBIN" aria-label="NSE ticker" autocomplete="off" spellcheck="false" autocapitalize="characters"><button class="btn pri" type="submit">Open</button><div id="of-sug" class="of-sug" role="listbox" aria-label="Matching tickers"></div></form>`;
   const head = `<div class="hd"><div><h1>Order flow</h1><div class="sub">Session profiles, volume heatmap, footprint, VWAP, key levels and a live tape, for any NSE share</div></div></div>`;
   if (!ST.sym) return `<div class="of">${head}<div class="ctl of-bar">${find}</div>${chips()}<div class="card"><div class="empty"><b>Pick a stock</b>Type any NSE ticker. It does not need to be an F&amp;O stock: every share Angel One lists works, on 5-minute to daily charts.</div></div></div>`;
   const bar = `<div class="ctl of-bar">${find}<div class="seg of-vw" role="group" aria-label="View">${VIEWS.map(([k, l]) => `<button class="${k === ST.view ? "on" : ""}" data-act="ofview" data-v="${k}" aria-pressed="${k === ST.view}">${l}${k === "live" && mktOpen() ? '<i class="of-rec"></i>' : ""}</button>`).join("")}</div>
@@ -169,7 +177,7 @@ export function page() {
     <select data-of="anchor" aria-label="Anchored VWAP from">${[...ANCH, ...((ST.x[ST.sym] || {}).dlv ? [["dlv", "The heaviest delivery day"]] : []), ...(((ST.x[ST.sym] || {}).deals || []).length ? [["deal", "The latest bulk or block deal"]] : [])].map(([v, l]) => `<option value="${v}"${ST.anchor === v ? " selected" : ""}>Anchor: ${l}</option>`).join("")}</select>`}${chips()}</div>`;
   const V = view(), T = ST.tape[ST.sym], R = T && T.rows.length ? O.tapeRead(T.rows) : null;
   const bookCard = `<h2>Depth <span>the five best bids and offers</span></h2><div class="card pad" id="of-book">${bookHtml()}</div><h2>Tape <span>sampled trades, newest first</span></h2><div class="card pad" id="of-tape">${tapeHtml()}</div>`;
-  if (!V) return `<div class="of">${head}${bar}<div class="card"><div class="note">${ST.err ? `<span class="dn">${esc(ST.err)}</span>` : "Loading candles from Angel One…"}</div></div>${bookCard}</div>`;
+  if (!V) return `<div class="of">${head}${bar}<div class="card"><div class="note">${ST.err ? `<span class="dn">${esc(ST.err)}</span>${/ticker list/.test(ST.err) ? ` If it trades on NSE in the trade-to-trade (BE) or SME series, it appears after the next Market data run with this stage's market_export.py.${ST.near && ST.near.length ? `<div class="of-near">Close matches: ${ST.near.map((h) => `<button class="chip" data-act="ofpick" data-s="${esc(h.s)}">${esc(h.s)}</button>`).join("")}</div>` : ""}` : ""}` : "Loading candles from Angel One…"}</div></div>${ST.err ? "" : bookCard}</div>`;
   const P = V.P, sv = V.sv[V.sv.length - 1], av = V.av[V.av.length - 1], px = V.last, kp = (l, v, s = "", c = "") => `<div><span>${l}</span><b class="${c}">${v}</b><small>${s}</small></div>`;
   const where = P ? (px > P.vah ? ["Above value", "up"] : px < P.val ? ["Below value", "dn"] : ["Inside value", ""]) : ["—", ""];
   const k1 = [kp(`${esc(ST.sym)} last`, num(px), `${nice(V.lastDay)} · ${O.TF[ST.tf].label}`), kp(daily ? "Anchored VWAP" : "Session VWAP", num(daily ? av.vwap : sv.vwap), `price is ${pc((px / (daily ? av.vwap : sv.vwap) - 1) * 100, 2)} from it`, px >= (daily ? av.vwap : sv.vwap) ? "up" : "dn"),
