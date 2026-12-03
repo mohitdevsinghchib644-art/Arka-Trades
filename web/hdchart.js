@@ -30,13 +30,17 @@ function alpha(c, a) {
 }
 const dark = (c) => { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(c); return m ? (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) / 255 > 0.55 : true; };      // is dark text readable on this colour?
 
+let LUT = null;                                              // the heat palette: nothing, deep blue, blue, cyan, yellow, orange, red, white (the liquidity-map convention)
+function heatLut() { if (LUT) return LUT; const st = [[0, 8, 20, 60, 0], [0.06, 14, 40, 110, 0.5], [0.3, 30, 95, 210, 0.8], [0.5, 34, 199, 230, 0.9], [0.68, 246, 208, 77, 0.95], [0.82, 245, 138, 31, 1], [0.93, 229, 57, 47, 1], [1, 255, 255, 255, 1]]; LUT = [];
+  for (let i = 0; i < 256; i++) { const t = i / 255; let k = 1; while (k < st.length - 1 && st[k][0] < t) k++; const a = st[k - 1], b = st[k], u = (t - a[0]) / (b[0] - a[0] || 1), m = (j) => a[j] + (b[j] - a[j]) * u; LUT.push(`rgba(${Math.round(m(1))},${Math.round(m(2))},${Math.round(m(3))},${m(4).toFixed(3)})`); } return LUT; }
+const tiny = (v) => { const a = Math.abs(v), s = v < 0 ? "−" : ""; return s + (a >= 1e7 ? (a / 1e7).toFixed(1) + "Cr" : a >= 1e5 ? (a / 1e5).toFixed(1) + "L" : a >= 1e4 ? Math.round(a / 1e3) + "K" : a >= 1e3 ? (a / 1e3).toFixed(1) + "K" : String(Math.round(a))); };
 // ── time ──
 const hm = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
 const dow = (a) => new Date(Date.UTC(a.y, a.mo - 1, a.d)).getUTCDay();
 function times(t) {                                         // "2026-12-02T09:15:00+05:30", "2026-12-02", "09:20" or any label
   const T = new Array(t.length); let mode = "cat";
-  for (let i = 0; i < t.length; i++) { const s = String(t[i] ?? ""), m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(s);
-    if (m) { T[i] = { y: +m[1], mo: +m[2], d: +m[3], min: m[4] != null ? +m[4] * 60 + +m[5] : -1, day: s.slice(0, 10), raw: s }; if (m[4] != null) mode = "intra"; else if (mode !== "intra") mode = "day"; }
+  for (let i = 0; i < t.length; i++) { const s = String(t[i] ?? ""), m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(s);
+    if (m) { T[i] = { y: +m[1], mo: +m[2], d: +m[3], min: m[4] != null ? +m[4] * 60 + +m[5] : -1, sec: m[6] != null ? +m[6] : 0, day: s.slice(0, 10), raw: s }; if (m[4] != null) mode = "intra"; else if (mode !== "intra") mode = "day"; }
     else { const c = /^(\d{1,2}):(\d{2})$/.exec(s); T[i] = c ? { min: +c[1] * 60 + +c[2], raw: s } : { raw: s }; if (c && mode === "cat") mode = "clock"; } }
   return { T, mode };
 }
@@ -45,14 +49,15 @@ function weights(T, mode) {                                 // how important eac
   const w = new Float32Array(T.length);
   for (let i = 0; i < T.length; i++) { const a = T[i], b = T[i - 1];
     if (mode === "intra" || mode === "day") { if (a.y == null) { w[i] = 1; continue; }
-      if (!b || b.y == null || a.y !== b.y) w[i] = 60; else if (a.mo !== b.mo) w[i] = 50; else if (a.day !== b.day) w[i] = mode === "intra" ? 40 : dow(a) < dow(b) ? 20 : 10; else w[i] = mode === "intra" ? clockW(a.min) : 1; }
+      if (!b || b.y == null || a.y !== b.y) w[i] = 60; else if (a.mo !== b.mo) w[i] = 50; else if (a.day !== b.day) w[i] = mode === "intra" ? 40 : dow(a) < dow(b) ? 20 : 10; else w[i] = mode === "intra" ? (a.min === b.min ? 0 : clockW(a.min)) : 1; }      // several samples inside one minute (the live tape): only the first carries the minute's label
     else w[i] = mode === "clock" && a.min != null ? clockW(a.min) : 1; }
   return w;
 }
-const tickText = (a, w, mode) => (mode === "intra" ? (w >= 40 ? a.d + " " + MON[a.mo - 1] : hm(a.min)) : mode === "day" ? (w >= 60 ? String(a.y) : w >= 50 ? MON[a.mo - 1] : String(a.d)) : a.raw);
-const fullText = (a, mode) => (a.y == null ? a.raw : mode === "intra" ? `${DOW[dow(a)]} ${a.d} ${MON[a.mo - 1]} '${String(a.y).slice(2)} · ${hm(a.min)}` : `${DOW[dow(a)]} ${a.d} ${MON[a.mo - 1]} ${a.y}`);
+const ss = (a) => (a.sec ? ":" + String(a.sec).padStart(2, "0") : "");
+const tickText = (a, w, mode) => (mode === "intra" ? (w >= 40 ? a.d + " " + MON[a.mo - 1] : w === 0 ? hm(a.min) + ":" + String(a.sec || 0).padStart(2, "0") : hm(a.min)) : mode === "day" ? (w >= 60 ? String(a.y) : w >= 50 ? MON[a.mo - 1] : String(a.d)) : a.raw);
+const fullText = (a, mode) => (a.y == null ? a.raw : mode === "intra" ? `${DOW[dow(a)]} ${a.d} ${MON[a.mo - 1]} '${String(a.y).slice(2)} · ${hm(a.min)}${ss(a)}` : `${DOW[dow(a)]} ${a.d} ${MON[a.mo - 1]} ${a.y}`);
 
-const shortText = (a, mode) => (a.y == null ? a.raw : mode === "intra" ? `${a.d} ${MON[a.mo - 1]} · ${hm(a.min)}` : `${a.d} ${MON[a.mo - 1]} ${a.y}`);
+const shortText = (a, mode) => (a.y == null ? a.raw : mode === "intra" ? `${a.d} ${MON[a.mo - 1]} · ${hm(a.min)}${ss(a)}` : `${a.d} ${MON[a.mo - 1]} ${a.y}`);
 // ── scale ticks ──
 function niceStep(range, n) { const raw = range / Math.max(1, n), mag = Math.pow(10, Math.floor(Math.log10(raw))), x = raw / mag; return (x <= 1 ? 1 : x <= 2 ? 2 : x <= 2.5 ? 2.5 : x <= 5 ? 5 : 10) * mag; }
 function niceFloor(m) { const mag = Math.pow(10, Math.floor(Math.log10(m))), x = m / mag; return (x >= 5 ? 5 : x >= 2.5 ? 2.5 : x >= 2 ? 2 : 1) * mag; }      // the largest round number that still fits
@@ -74,10 +79,10 @@ function norm(s) {
   const lines = (s.lines || []).map((L, k) => ({ w: 1.5, ...L, id: L.id || "l" + k, c: colr(L.c) }));
   return { N, T, mode, tw: weights(T, mode), candles: C, vol: s.vol || null, lines, bars: s.bars ? { ...s.bars, c: colr(s.bars.c) } : null,
     levels: (s.levels || []).filter((L) => fin(L.p)).map((L) => ({ ...L, c: colr(L.c) })), zones: (s.zones || []).filter((z) => fin(z.lo) && fin(z.hi)).map((z) => ({ ...z, c: colr(z.c) })),
-    marks: (s.marks || []).filter((m) => m.i >= 0 && m.i < N).map((m) => ({ ...m, c: colr(m.c) })), profile: s.profile || null, panes: s.panes || [], xbands: s.xbands || [],
+    marks: (s.marks || []).filter((m) => m.i >= 0 && m.i < N).map((m) => ({ ...m, c: colr(m.c) })), profile: s.profile || null, panes: s.panes || [], xbands: s.xbands || [], heat: s.heat || null, fp: s.fp || null, style: s.style || "candles", dark: !!s.dark,
     fmt: s.fmt || ((v) => inr(v, 2)), log: !!s.log, off: s.off ?? (C ? 3 : 0), pan: s.pan || (C ? "free" : "zoom"), wheel: s.wheel || (C ? "free" : "ctrl"), tools: s.tools ?? !!C, big: s.big ?? !!C,
     h: s.h || 300, hm: s.hm || s.h || 240, title: s.title || "", sub: s.sub || "", hint: s.hint || "", chips: s.chips || [], extra: s.extra || null, kind: s.kind || "", viewN: s.view || 0, last: s.last ?? !!C, label: s.label || "",
-    ident: `${mode}|${C ? 1 : 0}|${lines.map((L) => L.id).join(",")}` };
+    ident: `${mode}|${C ? 1 : 0}|${s.style || ""}|${s.fp ? "fp" : ""}|${lines.map((L) => L.id).join(",")}` };
 }
 const height = (S) => (small() ? S.hm : S.h);
 export function hd(key, spec) {                             // the HTML slot for a chart; the engine fills it right after the page paints
@@ -144,7 +149,7 @@ class Chart {
     const T = theme(), f = (v) => Math.round(v * d), hair = Math.max(1, Math.floor(d)), sm = small();
     const font = (px, w = 500) => `${w} ${Math.round(px * d * 10) / 10}px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
     const lines = S.lines.filter((L) => this.on(L)), panes = S.panes.filter((p) => this.on(p)), prof = S.profile && this.on(S.profile) && S.profile.vol && S.profile.vol.length ? S.profile : null, volOn = !!S.vol && !this.hidden.has("vol");
-    const marks = S.marks.filter((m) => this.on(m)), levels = S.levels.filter((L) => this.on(L)), C = S.candles;
+    const marks = S.marks.filter((m) => this.on(m)), levels = S.levels.filter((L) => this.on(L)), C = S.candles, fp = S.fp && !this.hidden.has("fp") ? S.fp : null, bgc = S.dark ? "#070A0F" : T.bg;
     const timeH = f(26), subH = panes.map((p) => f(sm ? p.hm || p.h || 80 : p.h || 96)), mainB = H - timeH - subH.reduce((a, b) => a + b, 0);
     const profW = prof ? clamp(Math.round(W * (sm ? 0.17 : 0.14)), f(54), f(168)) : 0;
     if (!this.view) { const est = (W - f(64) - profW) / d, n = (S.viewN ? Math.min(S.N, S.viewN) : C ? clamp(Math.round(est / (sm ? 5.5 : 7.5)), Math.min(24, S.N), S.N) : S.N) + S.off; this.view = { a: S.N + S.off - n, n }; }
@@ -159,7 +164,7 @@ class Chart {
     for (const L of levels) if (L.fit) ext(L.p);
     if (lo === Infinity) { lo = 0; hi = 1; } if (hi - lo < 1e-9) { const e = Math.abs(hi) * 0.01 || 1; hi += e; lo -= e; }
     { const p = (hi - lo) * (C ? 0.035 : 0.06); hi += p; lo -= p; }
-    const mk = marks.length ? f(20) : 0, volH = volOn ? Math.round(mainB * 0.16) : 0, top = f(10) + mk, bot = mainB - f(6) - mk - (volH ? volH + f(8) : 0);
+    const mk = marks.length ? f(20) : 0, volH = volOn ? Math.round(mainB * 0.16) : 0, fpFoot = fp ? f(36) : 0, top = f(10) + mk, bot = mainB - f(6) - mk - (volH ? volH + f(8) : 0) - fpFoot;
     const Y = (p) => top + ((hi - tr(p)) / (hi - lo)) * (bot - top), inv = (y) => un(hi - ((y - top) / (bot - top)) * (hi - lo));
 
     // price ticks: round numbers, never two with the same text
@@ -182,7 +187,8 @@ class Chart {
     const X = (i) => plotL + (i - v.a + 0.5) * sp;
     let bw = Math.floor(sp * 0.76); if (bw < 1) bw = 1; const wk = Math.min(hair, bw); if ((bw - wk) % 2) bw = Math.max(wk, bw - 1); if (bw > wk && bw > sp - hair) bw = Math.max(wk, bw - 2);
 
-    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.lineJoin = "round"; ctx.lineCap = "butt"; ctx.textBaseline = "middle";
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); if (S.dark) { ctx.fillStyle = bgc; ctx.fillRect(0, 0, W, H); } ctx.lineJoin = "round"; ctx.lineCap = "butt"; ctx.textBaseline = "middle";
+    const fpText = !!fp && sp >= f(50), fpHist = !!fp && !fpText && sp >= f(9), cw = fpText ? f(4) : fpHist ? Math.max(wk, Math.min(bw, f(3))) : bw, cX = (i) => (fpText ? Math.round(X(i) - sp / 2) + f(6) : fpHist ? Math.round(X(i) - sp * 0.3) : Math.round(X(i)));      // in a footprint the candle is a slim bar at the left of its column
     const hline = (y, x0, x1, c, lw = hair, dash = null) => { ctx.beginPath(); const yy = Math.round(y) + (lw % 2 ? 0.5 : 0); ctx.moveTo(x0, yy); ctx.lineTo(x1, yy); ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.setLineDash(dash || []); ctx.stroke(); ctx.setLineDash([]); };
     const vline = (x, y0, y1, c, lw = hair, dash = null) => { ctx.beginPath(); const xx = Math.round(x) + (lw % 2 ? 0.5 : 0); ctx.moveTo(xx, y0); ctx.lineTo(xx, y1); ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.setLineDash(dash || []); ctx.stroke(); ctx.setLineDash([]); };
     const rr = (x, y, w, h, r) => { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); };
@@ -207,6 +213,9 @@ class Chart {
     tt.forEach((t) => vline(t.x, 0, mainB, "rgba(255,255,255,.035)"));
     let nDays = 0; if (S.mode === "intra") for (let i = Math.max(1, i0); i <= i1; i++) if (S.tw[i] >= 40) nDays++;
     if (nDays && plotW / nDays > f(46)) for (let i = Math.max(1, i0); i <= i1; i++) if (S.tw[i] >= 40) vline(X(i) - sp / 2, 0, mainB, "rgba(255,255,255,.13)", hair, [f(2), f(4)]);      // a new session
+    if (S.heat && this.on(S.heat)) { const Hm = S.heat, st = Hm.step, lut = heatLut(), k0 = clamp(Math.floor((inv(mainB) - Hm.lo) / st), 0, Hm.n - 1), k1 = clamp(Math.ceil((inv(0) - Hm.lo) / st), 0, Hm.n - 1);      // volume (or resting size) by time and price
+      for (let i = i0; i <= i1; i++) { const xa = Math.round(X(i) - sp / 2), w = Math.max(1, Math.round(X(i) + sp / 2) - xa), base = i * Hm.n; if (base >= Hm.v.length) break;
+        for (let k = k0; k <= k1; k++) { const x = Hm.v[base + k]; if (!(x > 0)) continue; const ya = Math.round(Y(Hm.lo + (k + 1) * st)), yb = Math.round(Y(Hm.lo + k * st)); ctx.fillStyle = lut[Math.min(255, Math.floor(255 * Math.pow(Math.min(1, x / Hm.ref), 0.6)))]; ctx.fillRect(xa, ya, w, Math.max(1, yb - ya)); } } }
     for (const z of S.zones) if (this.on(z)) { const y0 = Math.round(Y(z.hi)), y1 = Math.round(Y(z.lo)); ctx.fillStyle = alpha(z.c, z.a ?? 0.06); ctx.fillRect(plotL, y0, plotW, Math.max(1, y1 - y0)); }
     if (volOn) { let m = 0; for (let i = i0; i <= i1; i++) if (fin(S.vol[i])) m = Math.max(m, S.vol[i]); m = m || 1;
       for (let i = i0; i <= i1; i++) { const x = S.vol[i]; if (!fin(x) || x <= 0) continue; const cx = Math.round(X(i)), h = Math.max(hair, Math.round((x / m) * volH)), up = !C || C.c[i] >= C.o[i]; ctx.fillStyle = alpha(up ? T.up : T.dn, 0.34); ctx.fillRect(cx - Math.floor(bw / 2), mainB - h, bw, h); } }
@@ -219,28 +228,41 @@ class Chart {
     const stroke = (L, Yf) => { ctx.strokeStyle = alpha(L.c, L.a ?? 1); ctx.lineWidth = Math.max(hair, Math.round(L.w * d * 2) / 2); ctx.setLineDash(L.dash ? [f(5), f(4)] : []); ctx.stroke(); ctx.setLineDash([]); };
     for (const L of lines) if (L.fill) { const [x0, x1] = trace(L, Y); if (x0 == null) continue; ctx.lineTo(x1, mainB); ctx.lineTo(x0, mainB); ctx.closePath(); const g = ctx.createLinearGradient(0, top, 0, mainB); g.addColorStop(0, alpha(L.c, 0.24)); g.addColorStop(1, alpha(L.c, 0.01)); ctx.fillStyle = g; ctx.fill(); }
     if (S.bars) { const z = Math.round(Y(0)); for (let i = i0; i <= i1; i++) { const x = S.bars.v[i]; if (!fin(x)) continue; const cx = Math.round(X(i)), y = Math.round(Y(x)); ctx.fillStyle = colr(S.bars.color ? S.bars.color(x) : S.bars.c); ctx.fillRect(cx - Math.floor(bw / 2), Math.min(y, z), bw, Math.max(hair, Math.abs(y - z))); } hline(z, plotL, plotR, "rgba(255,255,255,.16)"); }
-    if (C) {
-      if (sp >= 1) for (const up of [true, false]) { ctx.fillStyle = up ? T.up : T.dn; for (let i = i0; i <= i1; i++) { if (!fin(C.c[i]) || C.c[i] >= C.o[i] !== up) continue; const cx = Math.round(X(i)), yh = Math.round(Y(C.h[i])), yl = Math.round(Y(C.l[i])), yo = Math.round(Y(C.o[i])), yc = Math.round(Y(C.c[i])), yt = Math.min(yo, yc);
-          ctx.fillRect(cx - Math.floor(wk / 2), yh, wk, Math.max(hair, yl - yh)); if (bw > wk) ctx.fillRect(cx - Math.floor(bw / 2), yt, bw, Math.max(hair, Math.abs(yc - yo))); } }
+    if (fp && (fpText || fpHist)) { ctx.textBaseline = "middle";      // the footprint: selling × buying at each price inside the bar, the busiest price boxed, imbalances in bold colour
+      for (let i = i0; i <= i1; i++) { const b = fp.bars[i]; if (!b) continue; let mx = 0; for (let k = 0; k < b.n; k++) mx = Math.max(mx, b.b[k] + b.s[k]); if (!mx) continue;
+        const xL = fpText ? Math.round(X(i) - sp / 2) + f(12) : Math.round(X(i) - sp * 0.2), xR = fpText ? Math.round(X(i) + sp / 2) - f(3) : Math.round(X(i) + sp / 2) - hair, mid = Math.round((xL + xR) / 2);
+        for (let k = 0; k < b.n; k++) { const tot = b.b[k] + b.s[k]; if (!(tot > 0)) continue; const ya = Math.round(Y(b.lo + (k + 1) * fp.step)), yb = Math.round(Y(b.lo + k * fp.step)), rh = yb - ya; if (yb < 0 || ya > mainB) continue; const share = (b.b[k] - b.s[k]) / tot, w8 = tot / mx;
+          if (fpText) { ctx.fillStyle = alpha(share >= 0 ? T.up : T.dn, 0.05 + 0.36 * Math.abs(share) * (0.35 + 0.65 * w8) + 0.1 * w8); ctx.fillRect(xL, ya + hair, xR - xL, Math.max(1, rh - hair));
+            if (k === b.poc) { ctx.strokeStyle = alpha(T.tx, 0.7); ctx.lineWidth = hair; ctx.strokeRect(xL + hair / 2, ya + hair + hair / 2, xR - xL - hair, Math.max(1, rh - 2 * hair)); }
+            if (rh >= f(11)) { let fs = clamp(rh / d - 3, 9, 11); const isB = b.ib.includes(k), isS = b.is.includes(k), yy = (ya + yb) / 2 + hair / 2, ts = tiny(b.s[k]), tb = tiny(b.b[k]); ctx.font = font(fs, 700); const need = ctx.measureText(ts).width + ctx.measureText(tb).width + f(14); if (need > xR - xL) fs = Math.max(7, (fs * (xR - xL)) / need); ctx.textAlign = "right"; ctx.font = font(fs, isS ? 700 : 500); ctx.fillStyle = isS ? "#FF8A92" : T.tx2; ctx.fillText(tiny(b.s[k]), mid - f(5), yy);
+              ctx.textAlign = "left"; ctx.font = font(fs, isB ? 700 : 500); ctx.fillStyle = isB ? "#5EE3AB" : T.tx2; ctx.fillText(tiny(b.b[k]), mid + f(5), yy); ctx.textAlign = "center"; ctx.font = font(fs - 1, 500); ctx.fillStyle = alpha(T.tx3, 0.7); ctx.fillText("×", mid, yy); } }
+          else { const w = Math.max(hair, Math.round(w8 * (xR - xL))), wb = Math.round(w * clamp(0.5 + share / 2, 0, 1)), h = Math.max(1, rh - (rh >= 3 * hair ? hair : 0)), al = k === b.poc ? 0.95 : 0.6; ctx.fillStyle = alpha(T.up, al); ctx.fillRect(xL, ya, wb, h); ctx.fillStyle = alpha(T.dn, al); ctx.fillRect(xL + wb, ya, w - wb, h); } } }
+      if (fpText && sp >= f(46)) { ctx.font = font(10, 600); ctx.textAlign = "center"; for (let i = i0; i <= i1; i++) { const b = fp.bars[i]; if (!b) continue; const x = Math.round(X(i)) + f(4); ctx.fillStyle = b.delta >= 0 ? T.up : T.dn; ctx.fillText((b.delta >= 0 ? "+" : "") + tiny(b.delta), x, mainB - f(25)); ctx.fillStyle = T.tx3; ctx.fillText(tiny(b.vol), x, mainB - f(10)); }
+        hline(mainB - f(35), plotL, plotR, "rgba(255,255,255,.07)"); } }
+    if (C && S.style === "line") { ctx.beginPath(); let pen = false; for (let i = a0; i <= a1; i++) { if (!fin(C.c[i])) { pen = false; continue; } if (pen) ctx.lineTo(X(i), Y(C.c[i])); else ctx.moveTo(X(i), Y(C.c[i])); pen = true; } ctx.strokeStyle = alpha(T.tx, 0.92); ctx.lineWidth = Math.max(hair, Math.round(1.5 * d)); ctx.stroke(); }
+    else if (C) {
+      if (sp >= 1) for (const up of [true, false]) { ctx.fillStyle = up ? T.up : T.dn; for (let i = i0; i <= i1; i++) { if (!fin(C.c[i]) || C.c[i] >= C.o[i] !== up) continue; const cx = cX(i), yh = Math.round(Y(C.h[i])), yl = Math.round(Y(C.l[i])), yo = Math.round(Y(C.o[i])), yc = Math.round(Y(C.c[i])), yt = Math.min(yo, yc);
+          ctx.fillRect(cx - Math.floor(wk / 2), yh, wk, Math.max(hair, yl - yh)); if (cw > wk) ctx.fillRect(cx - Math.floor(cw / 2), yt, cw, Math.max(hair, Math.abs(yc - yo))); } }
       else { let cx = null, o, h, l, c; const flush = () => { if (cx == null) return; ctx.fillStyle = c >= o ? T.up : T.dn; const yh = Math.round(Y(h)), yl = Math.round(Y(l)); ctx.fillRect(cx, yh, 1, Math.max(1, yl - yh)); };      // zoomed far out: one column per pixel
         for (let i = i0; i <= i1; i++) { if (!fin(C.c[i])) continue; const px = Math.round(X(i)); if (px !== cx) { flush(); cx = px; o = C.o[i]; h = C.h[i]; l = C.l[i]; } else { h = Math.max(h, C.h[i]); l = Math.min(l, C.l[i]); } c = C.c[i]; } flush(); }
     }
     for (const L of lines) { trace(L, Y); stroke(L, Y); }
     // levels: a line across the pane with a small name tag on the left; the price sits on the scale
-    ctx.font = font(10.5, 600);
+    ctx.font = font(10.5, 600); const pills = [];
     for (const L of levels) { const y = Math.round(Y(L.p)); if (y < 0 || y > mainB) continue; hline(y, plotL, plotR, alpha(L.c, L.a ?? 0.9), L.w ? Math.max(hair, Math.round(L.w * d)) : hair, L.dash ? [f(5), f(4)] : null);
-      if (L.n) { const tw = ctx.measureText(L.n).width, h = f(16), x = plotL + f(8); rr(x, y - h / 2, tw + f(12), h, f(4)); ctx.fillStyle = alpha(T.bg, 0.94); ctx.fill(); ctx.strokeStyle = alpha(L.c, 0.55); ctx.lineWidth = hair; ctx.stroke(); ctx.fillStyle = L.c; ctx.textAlign = "left"; ctx.fillText(L.n, x + f(6), y + hair / 2); } }
+      if (L.n) { const tw = ctx.measureText(L.n).width, h = f(16); let x = plotL + f(8 + (L.nx || 0)); for (let g = 0; g < 8 && pills.some((q) => Math.abs(q[1] - y) < h + f(2) && x < q[2] + f(6) && x + tw + f(12) > q[0] - f(6)); g++) x = Math.max(...pills.filter((q) => Math.abs(q[1] - y) < h + f(2)).map((q) => q[2])) + f(8); pills.push([x, y, x + tw + f(12)]); /* name tags of levels that sit close together step to the right instead of covering each other */ rr(x, y - h / 2, tw + f(12), h, f(4)); ctx.fillStyle = alpha(bgc, 0.94); ctx.fill(); ctx.strokeStyle = alpha(L.c, 0.55); ctx.lineWidth = hair; ctx.stroke(); ctx.fillStyle = L.c; ctx.textAlign = "left"; ctx.fillText(L.n, x + f(6), y + hair / 2); } }
     if (lastP != null) { const y = Math.round(Y(lastP)), c = lastP >= (S.N > 1 ? C.c[S.N - 2] : C.o[S.N - 1]) ? T.up : T.dn; hline(y, plotL, plotR, alpha(c, 0.85), hair, [hair, hair * 2]); }
     // marks: trades, big-volume bars, anchors
     { const stack = new Map(), boxes = [], s = clamp(sp * 0.9, f(5), f(8)); ctx.font = font(10, 600);
       for (const m of marks) { if (m.i < i0 || m.i > i1) continue; const cx = Math.round(X(m.i)), below = m.pos !== "above", key = m.i + (below ? "b" : "a"), k = stack.get(key) || 0; stack.set(key, k + 1);
         let y = m.pos === "at" ? Y(m.p) : below ? Y(C ? C.l[m.i] : m.p) + f(5) + k * (s + f(13)) : Y(C ? C.h[m.i] : m.p) - f(5) - k * (s + f(13)); y = Math.round(y);
+        if (m.shape === "bubble") { const r = clamp(f(m.r || 6), f(2), f(26)), y0 = Math.round(Y(m.p)), g = ctx.createRadialGradient(cx - r * 0.3, y0 - r * 0.3, r * 0.1, cx, y0, r); g.addColorStop(0, alpha(m.c, 0.95)); g.addColorStop(1, alpha(m.c, 0.4)); ctx.beginPath(); ctx.arc(cx, y0, r, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = alpha(m.c, 0.95); ctx.lineWidth = hair; ctx.stroke(); continue; }      // traded volume as a dot: size is quantity, colour is the side
         if (m.shape === "ring" || m.shape === "dot") { const r = m.shape === "dot" ? f(3.5) : clamp(f(m.r || 5), f(3.5), f(8)), yy = m.pos === "at" ? y : below ? y + r : y - r; ctx.beginPath(); ctx.arc(cx + (hair % 2 ? 0.5 : 0), yy, r, 0, Math.PI * 2);
-          if (m.shape === "dot") { ctx.fillStyle = m.c; ctx.fill(); ctx.strokeStyle = T.bg; ctx.lineWidth = hair * 1.5; ctx.stroke(); } else { ctx.fillStyle = alpha(m.c, 0.16); ctx.fill(); ctx.strokeStyle = m.c; ctx.lineWidth = Math.max(hair, 1.5 * d); ctx.stroke(); } continue; }
+          if (m.shape === "dot") { ctx.fillStyle = m.c; ctx.fill(); ctx.strokeStyle = bgc; ctx.lineWidth = hair * 1.5; ctx.stroke(); } else { ctx.fillStyle = alpha(m.c, 0.16); ctx.fill(); ctx.strokeStyle = m.c; ctx.lineWidth = Math.max(hair, 1.5 * d); ctx.stroke(); } continue; }
         const up = m.shape === "up"; ctx.beginPath(); if (up) { ctx.moveTo(cx, y); ctx.lineTo(cx + s * 0.8, y + s); ctx.lineTo(cx - s * 0.8, y + s); } else { ctx.moveTo(cx, y); ctx.lineTo(cx + s * 0.8, y - s); ctx.lineTo(cx - s * 0.8, y - s); } ctx.closePath();
-        ctx.fillStyle = m.c; ctx.fill(); ctx.strokeStyle = T.bg; ctx.lineWidth = hair; ctx.stroke();
+        ctx.fillStyle = m.c; ctx.fill(); ctx.strokeStyle = bgc; ctx.lineWidth = hair; ctx.stroke();
         if (m.text) { const tw = ctx.measureText(m.text).width, ty = up ? y + s + f(8) : y - s - f(8), bx = [cx - tw / 2 - f(2), ty - f(7), cx + tw / 2 + f(2), ty + f(7)];
-          if (boxes.every((b) => bx[2] < b[0] || bx[0] > b[2] || bx[3] < b[1] || bx[1] > b[3])) { boxes.push(bx); ctx.textAlign = "center"; ctx.lineWidth = f(3); ctx.strokeStyle = alpha(T.bg, 0.92); ctx.strokeText(m.text, cx, ty); ctx.fillStyle = m.c; ctx.fillText(m.text, cx, ty); } } } }
+          if (boxes.every((b) => bx[2] < b[0] || bx[0] > b[2] || bx[3] < b[1] || bx[1] > b[3])) { boxes.push(bx); ctx.textAlign = "center"; ctx.lineWidth = f(3); ctx.strokeStyle = alpha(bgc, 0.92); ctx.strokeText(m.text, cx, ty); ctx.fillStyle = m.c; ctx.fillText(m.text, cx, ty); } } } }
     ctx.restore();
 
     // ── volume profile strip: volume traded at each price, split into estimated buying and selling ──
@@ -258,7 +280,7 @@ class Chart {
       for (let i = i0; i <= i1; i++) { const x = p.bars[i]; if (!fin(x) || !x) continue; const cx = Math.round(X(i)), y = Math.round(q.yb(x)); ctx.fillStyle = alpha(x >= 0 ? T.up : T.dn, 0.8); ctx.fillRect(cx - Math.floor(bw / 2), Math.min(y, q.mid), bw, Math.max(hair, Math.abs(y - q.mid))); }
       if (p.line) { const L = { v: p.line.v, c: colr(p.line.c), w: p.line.w || 1.4 }; trace(L, q.yl); stroke(L, q.yl); }
       ctx.restore();
-      if (p.n) { ctx.font = font(10.5, 500); ctx.textAlign = "left"; const tw = ctx.measureText(p.n).width; ctx.fillStyle = alpha(T.bg, 0.86); ctx.fillRect(plotL + f(6), q.t0 + f(4), tw + f(8), f(15)); ctx.fillStyle = T.tx3; ctx.fillText(p.n, plotL + f(10), q.t0 + f(12)); } }
+      if (p.n) { ctx.font = font(10.5, 500); ctx.textAlign = "left"; const tw = ctx.measureText(p.n).width; ctx.fillStyle = alpha(bgc, 0.86); ctx.fillRect(plotL + f(6), q.t0 + f(4), tw + f(8), f(15)); ctx.fillStyle = T.tx3; ctx.fillText(p.n, plotL + f(10), q.t0 + f(12)); } }
 
     // ── price scale ──
     vline(scaleL, 0, H - timeH, T.line); ctx.textAlign = "left";
@@ -269,7 +291,8 @@ class Chart {
       for (let k = 1; k < vis.length; k++) if (vis[k].y < vis[k - 1].y + th) { if (vis[k].pri > vis[k - 1].pri && vis[k - 1].y - th >= th / 2 && (k < 2 || vis[k - 2].y + th <= vis[k].y - th)) vis[k - 1].y = vis[k].y - th; else vis[k].y = vis[k - 1].y + th; }
       for (let k = vis.length - 1; k >= 0; k--) { const max = k === vis.length - 1 ? mainB - th / 2 : vis[k + 1].y - th; if (vis[k].y > max) vis[k].y = max; }
       ctx.font = font(11, 500); ctx.fillStyle = T.tx3;
-      ticks.forEach((t, k) => { const y = Math.round(Y(t)); if (y > f(8) && y < mainB - f(8) && vis.every((g) => Math.abs(g.y - y) > th / 2 + f(6))) ctx.fillText(tl[k], scaleL + f(8), y + hair / 2); });      // a tick label gives way to a tag
+      if (fpText && sp >= f(46)) { ctx.fillText("Δ", scaleL + f(8), mainB - f(25)); ctx.fillText("Vol", scaleL + f(8), mainB - f(10)); }      // the names of the two footprint footer rows
+      ticks.forEach((t, k) => { const y = Math.round(Y(t)); if (y > f(8) && y < mainB - f(8) - fpFoot && vis.every((g) => Math.abs(g.y - y) > th / 2 + f(6))) ctx.fillText(tl[k], scaleL + f(8), y + hair / 2); });      // a tick label gives way to a tag
       for (const q of P) q.tk.forEach((t, k) => ctx.fillText(q.tl[k], scaleL + f(8), Math.round(q.yb(t)) + hair / 2));
       ctx.font = font(11, 600);
       for (const g of vis) { rr(scaleL + hair, g.y - th / 2 + hair, scaleW - hair - f(2), th - hair, [0, f(3), f(3), 0]); ctx.fillStyle = g.c; ctx.fill(); ctx.fillStyle = dark(g.c) ? "#0B0E14" : "#FFFFFF"; ctx.fillText(g.t, scaleL + f(8), g.y + hair); } }
@@ -291,14 +314,14 @@ class Chart {
     if (h.y != null && h.y < yEnd) { const y = Math.round(h.y) + (hair % 2 ? 0.5 : 0); o.setLineDash([f(4), f(4)]); o.beginPath(); o.moveTo(G.plotL, y); o.lineTo(G.scaleL, y); o.stroke();
       const q = G.P.find((p) => h.y >= p.t0 && h.y < p.b0); lab(q ? q.fm(q.ib(h.y)) : S.fmt(G.inv(h.y)), 0, h.y, "scale"); }
     o.setLineDash([]);
-    if (!S.candles) for (const L of G.lines) { const v = L.v[h.i]; if (!fin(v) || (S.log && v <= 0)) continue; const y = G.Y(v); if (y < 0 || y > G.mainB) continue; o.beginPath(); o.arc(x, y, f(3.5), 0, Math.PI * 2); o.fillStyle = L.c; o.fill(); o.strokeStyle = T.bg; o.lineWidth = hair * 1.5; o.stroke(); }
+    if (!S.candles) for (const L of G.lines) { if (L.a === 0) continue; const v = L.v[h.i]; if (!fin(v) || (S.log && v <= 0)) continue; const y = G.Y(v); if (y < 0 || y > G.mainB) continue; o.beginPath(); o.arc(x, y, f(3.5), 0, Math.PI * 2); o.fillStyle = L.c; o.fill(); o.strokeStyle = T.bg; o.lineWidth = hair * 1.5; o.stroke(); }
     if (S.mode !== "none") lab(fullText(S.T[h.i], S.mode), x, 0, "time");
   }
 
   legend() {                                                 // the reading row above the chart: real text, so it is always sharp and wraps on a phone
     const S = this.spec, hov = this.hover, i = hov ? hov.i : S.N - 1, key = i + "|" + (hov && hov.y != null ? Math.round(hov.y / 3) : "") + "|" + [...this.hidden].join(",") + "|" + this.full + "|" + S.N + "|" + (this.zoomed() ? 1 : 0); if (key === this.lgKey) return; this.lgKey = key;
     const T = S.T[i], when = `<span class="hdc-d"><span class="w">${esc(fullText(T, S.mode))}</span><span class="n">${esc(shortText(T, S.mode))}</span></span>`; let h = "";
-    const tools = S.tools ? `<span class="hdc-tools">${ib("zout", "Zoom out")}${ib("zin", "Zoom in")}${ib("fit", "Reset the view")}${ib("save", "Save as an image")}${ib(this.full ? "exit" : "full", this.full ? "Close full screen" : "Full screen")}</span>` : "";
+    const tools = S.tools || (S.big && !S.candles) ? `<span class="hdc-tools">${ib("zout", "Zoom out")}${ib("zin", "Zoom in")}${ib("fit", "Reset the view")}${ib("save", "Save as an image")}${ib(this.full ? "exit" : "full", this.full ? "Close full screen" : "Full screen")}</span>` : "";
     const chip = (id, n, c, val, off) => `<button type="button" class="hdc-k${off ? " off" : ""}" data-hdl="${esc(id)}" aria-pressed="${!off}" title="${off ? "Show" : "Hide"} ${esc(n)}"><i style="background:${esc(c)}"></i>${esc(n)}${val != null && !off ? ` <b>${esc(val)}</b>` : ""}</button>`;
     if (S.candles) { const C = S.candles, pc = i > 0 ? C.c[i - 1] : C.o[i], ch = C.c[i] - pc, cl = C.c[i] >= C.o[i] ? "up" : "dn", fm = S.fmt;
       h += `<div class="hdc-l1"><span class="hdc-h"><b class="hdc-t">${esc(S.title)}</b>${S.sub ? `<span class="hdc-s">${esc(S.sub)}</span>` : ""}</span><span class="hdc-q ${cl}"><span><i>O</i>${fm(C.o[i])}</span><span><i>H</i>${fm(C.h[i])}</span><span><i>L</i>${fm(C.l[i])}</span><span><i>C</i>${fm(C.c[i])}</span></span><span class="hdc-c ${ch >= 0 ? "up" : "dn"}">${ch >= 0 ? "+" : "−"}${fm(Math.abs(ch))} (${ch >= 0 ? "+" : "−"}${inr(Math.abs(pc ? (ch / pc) * 100 : 0), 2)}%)</span>${S.vol ? `<span class="hdc-v"><i>Vol</i>${qtyShort(S.vol[i] || 0)}</span>` : ""}${when}${tools}</div>`;
@@ -306,6 +329,10 @@ class Chart {
       const tips = S.marks.filter((m) => m.i === i && m.tip && this.on(m)).map((m) => m.tip); let at = "";
       if (hov && hov.y != null && this.G && this.G.prof && hov.y < this.G.mainB) { const p = this.G.inv(hov.y), pr = this.G.prof, k = Math.floor((p - pr.lo) / pr.step); if (k >= 0 && k < pr.vol.length && pr.vol[k] > 0) at = `At ${fm(pr.lo + (k + 0.5) * pr.step)}: ${qtyShort(pr.vol[k])} shares traded, ${Math.round(clamp(0.5 + (pr.del ? pr.del[k] : 0) / (2 * pr.vol[k]), 0, 1) * 100)}% estimated buying`; }
       if (S.marks.some((m) => m.tip) || S.profile) h += `<div class="hdc-l3">${esc([...tips, at].filter(Boolean).join(" · ")) || (S.hint ? esc(S.hint) : "&nbsp;")}</div>`;
+    } else if (S.big) { const fm = S.fmt;
+      h += `<div class="hdc-l1"><span class="hdc-h"><b class="hdc-t">${esc(S.title)}</b>${S.sub ? `<span class="hdc-s">${esc(S.sub)}</span>` : ""}</span><span class="hdc-q">${S.lines.filter((L) => L.n && L.a !== 0).map((L) => `<span><i>${esc(L.n)}</i>${fin(L.v[i]) ? fm(L.v[i]) : "—"}</span>`).join("")}</span>${when}${tools}</div>`;
+      if (S.chips.length) h += `<div class="hdc-l2">${S.chips.map((c) => chip(c.id, c.n, colr(c.c), c.v ? (typeof c.v === "function" ? c.v(i) : fin(c.v[i]) ? (c.fmt || S.fmt)(c.v[i]) : null) : null, this.hidden.has(c.id))).join("")}</div>`;
+      const tips = S.marks.filter((m) => m.i === i && m.tip && this.on(m)).map((m) => m.tip); h += `<div class="hdc-l3">${esc(tips.join(" · ")) || (S.hint ? esc(S.hint) : "&nbsp;")}</div>`;
     } else {
       const ser = S.bars ? [{ id: "bars", n: S.bars.n || "", c: S.bars.color ? colr(S.bars.color(S.bars.v[i] || 0)) : S.bars.c, v: S.bars.v }] : S.lines;
       h += `<div class="hdc-l1 ln">${when}${S.extra ? S.extra(i) : ""}${ser.map((L) => (S.bars || S.lines.length < 2 ? `<span class="hdc-k st"><i style="background:${esc(L.c)}"></i>${esc(L.n || "")} <b>${fin(L.v[i]) ? esc(S.fmt(L.v[i])) : "—"}</b></span>` : chip(L.id, L.n || "", L.c, fin(L.v[i]) ? S.fmt(L.v[i]) : "—", this.hidden.has(L.id)))).join("")}${this.zoomed() ? `<button type="button" class="hdc-k rs" data-hdb="fit">Reset zoom</button>` : ""}</div>`;
@@ -360,7 +387,7 @@ class Chart {
     if (on) { document.body.appendChild(this.root); this.box.style.height = ""; } else if (this.slot && this.slot.isConnected) { this.slot.appendChild(this.root); this.box.style.height = height(this.spec) + "px"; } else this.root.remove();
     this.lgKey = ""; this.view = null; this.size(); this.paint(); if (on) this.ov.focus({ preventScroll: true }); }
   save() { const S = this.spec, d = this.d, T = theme(), head = Math.round(38 * d), c = document.createElement("canvas"); c.width = this.W; c.height = this.H + head; const x = c.getContext("2d");
-    x.fillStyle = T.bg; x.fillRect(0, 0, c.width, c.height); x.drawImage(this.cv, 0, head); x.textBaseline = "middle"; x.font = `600 ${Math.round(14 * d)}px Inter, system-ui, sans-serif`; x.fillStyle = T.tx; x.fillText(S.title, Math.round(14 * d), head / 2);
+    x.fillStyle = S.dark ? "#070A0F" : T.bg; x.fillRect(0, 0, c.width, c.height); x.drawImage(this.cv, 0, head); x.textBaseline = "middle"; x.font = `600 ${Math.round(14 * d)}px Inter, system-ui, sans-serif`; x.fillStyle = T.tx; x.fillText(S.title, Math.round(14 * d), head / 2);
     const tw = x.measureText(S.title).width; x.font = `500 ${Math.round(12 * d)}px Inter, system-ui, sans-serif`; x.fillStyle = T.tx3; x.fillText(`${S.sub}  ·  ${fullText(S.T[S.N - 1], S.mode)}`, Math.round(14 * d) + tw + Math.round(10 * d), head / 2); x.textAlign = "right"; x.fillText("Arka Trades", c.width - Math.round(14 * d), head / 2);
     c.toBlob((b) => { if (!b) return; this.lastSave = b.size; const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `arka-${(S.title || "chart").replace(/[^A-Za-z0-9&_-]+/g, "-")}-${(S.sub || "").replace(/[^A-Za-z0-9]+/g, "")}-${(S.T[S.N - 1].day || "").replace(/-/g, "")}.png`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, "image/png"); }
 }

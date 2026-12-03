@@ -1267,12 +1267,28 @@ button.md-sc{cursor:pointer} button.md-sc:hover{background:var(--s2)}
 *{scrollbar-width:thin;scrollbar-color:#2B3444 transparent}
 select:not([multiple]){-webkit-appearance:none;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23A4ADBD' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E") !important;background-repeat:no-repeat !important;background-position:right 11px center !important;background-size:12px 12px !important;padding-right:32px !important;text-overflow:ellipsis;cursor:pointer}
 .ctl select{transition:border-color .12s} .ctl select:hover{border-color:#3A4456}
-/* Order flow: one tidy bar of controls, the chart first, the figures under it */
-.of-bar{margin:0 0 10px} .of-bar .of-find{flex:0 1 250px;margin:0;gap:6px} .of-bar .of-find input{height:38px;border-radius:11px;font-size:14.5px;padding:0 12px;background:var(--well)} .of-bar .btn{height:38px;border-radius:11px;padding:0 14px;font-size:13.5px}
-.of-bar .seg{margin:0;padding:0;overflow:visible} .of-bar .seg button{height:38px;min-width:44px} .of-bar .rf{order:9;margin-left:auto} .of-bar select{flex:0 1 auto;max-width:214px}
+/* Order flow (stage 52): a desk-style terminal. One bar of controls, the chart first, then depth, tape, readings and levels */
+.of-bar{margin:0 0 8px} .of-bar .of-find{flex:0 1 250px;margin:0;gap:6px} .of-bar .of-find input{height:38px;border-radius:11px;font-size:14.5px;padding:0 12px;background:var(--well)} .of-bar .btn{height:38px;border-radius:11px;padding:0 14px;font-size:13.5px}
+.of-bar .seg{margin:0;padding:0;overflow:visible} .of-bar .seg button{height:38px;min-width:44px} .of-bar .of-vw{padding:3px;gap:2px;border:1px solid var(--line2);border-radius:12px;background:var(--well)} .of-bar .of-vw button{height:30px;border:0;border-radius:9px;padding:0 12px}
+.of-bar .of-vw button.on{background:var(--s3);box-shadow:var(--sh1)} .of-bar .rf{margin-left:auto}
+.of-rec{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--dn);margin-left:7px;vertical-align:middle;box-shadow:0 0 0 3px rgba(240,98,107,.18)}
+.of-bar2{margin:0 0 10px;gap:8px} .of-bar2 select{flex:0 1 auto;max-width:214px} .of-bar2 .of-chips{margin:0}
 .of .hdc-card{margin-bottom:10px} .of-kp>div>span,.of-kp>div>small{white-space:normal;overflow:visible} .of-kp+.of-kp{margin-top:6px}
-.of-big tbody tr{cursor:pointer} .of-big tbody tr:focus-visible{outline-offset:-2px}
-@media (max-width:699px){.of-bar .of-find{flex:1 1 100%} .of-bar .seg{flex:1 1 auto} .of-bar .seg button{flex:1 1 0} .of-bar .rf{order:0;margin-left:0} .of-bar select{flex:1 1 calc(50% - 4px);min-width:0;max-width:none;font-size:13px}}
+.of-big tbody tr,.of .fl[data-act]{cursor:pointer} .of-big tbody tr:focus-visible{outline-offset:-2px} .of .fl[data-act]:hover b{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--tx3)}
+.of-dom{display:grid;gap:2px;font-variant-numeric:tabular-nums} .of-dh,.of-dl,.of-dm{display:grid;grid-template-columns:minmax(0,1fr) 96px minmax(0,1fr);align-items:center;gap:8px}
+.of-dh{font-size:11.5px;color:var(--tx3);padding:0 2px 5px} .of-dh span:first-child{text-align:right} .of-dh span:nth-child(2){text-align:center}
+.of-dl{height:30px;font-size:13px} .of-dl>b{text-align:center;font-weight:600} .of-dl.b>b{color:var(--up)} .of-dl.s>b{color:var(--dn)}
+.of-dl .q{position:relative;height:100%;display:flex;align-items:center;gap:8px;padding:0 9px;border-radius:6px;overflow:hidden;background:rgba(255,255,255,.022)} .of-dl .q i{position:absolute;top:0;bottom:0;border-radius:6px}
+.of-dl.b .q{flex-direction:row-reverse} .of-dl.b .q i{right:0;background:rgba(54,198,139,.24)} .of-dl.s .q i{left:0;background:rgba(240,98,107,.24)}
+.of-dl .q em{position:relative;font-style:normal;font-weight:600;color:var(--tx)} .of-dl .q small{position:relative;font-size:11px;color:var(--tx3)} .of-dl.w .q{box-shadow:inset 0 0 0 1px rgba(245,165,36,.65)}
+.of-dm{height:36px;margin:3px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:12px;color:var(--tx3)} .of-dm>b{text-align:center;font-size:15.5px;font-weight:650} .of-dm span:first-child{text-align:right} .of-dm small{color:var(--tx3)}
+.of-tk{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--tx3);margin-bottom:8px} .of-tk b{font-weight:600}
+.of-tp{display:grid;font-variant-numeric:tabular-nums;font-size:12.5px} .of-tp>div{display:grid;grid-template-columns:64px minmax(0,1fr) 72px 40px;gap:8px;align-items:center;height:26px;padding:0 7px;border-radius:5px}
+.of-tp span{color:var(--tx3)} .of-tp b{font-weight:600;text-align:right} .of-tp em{font-style:normal;text-align:right} .of-tp i{font-style:normal;font-size:11.5px;color:var(--tx3)}
+.of-tp .b b,.of-tp .b em{color:var(--up)} .of-tp .s b,.of-tp .s em{color:var(--dn)} .of-tp .big{background:rgba(245,165,36,.09);box-shadow:inset 2px 0 0 var(--amber)}
+.of-kl td:first-child{white-space:normal;min-width:170px} .of-kl td small{display:block;font-size:11.5px;font-weight:400;color:var(--tx3);margin-top:1px;white-space:normal} .of-kl tr.now td{background:rgba(245,165,36,.07);border-top:1px solid rgba(245,165,36,.35);border-bottom:1px solid rgba(245,165,36,.35)} .of-kl tr.opt td:first-child>b{color:#E879F9} .of-kl .chip{vertical-align:1px;margin-left:4px}
+.of-2>div{min-width:0} @media (max-width:900px){.of-2{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:699px){.of-bar .of-find{flex:1 1 100%} .of-bar .of-vw{flex:1 1 100%} .of-bar .of-vw button{flex:1 1 0;padding:0 4px;font-size:13px} .of-bar .of-tf{flex:1 1 auto} .of-bar .of-tf button{flex:1 1 0} .of-bar .rf{margin-left:0} .of-bar2 select{flex:1 1 calc(50% - 4px);min-width:0;max-width:none;font-size:13px} .of-dh,.of-dl,.of-dm{grid-template-columns:minmax(0,1fr) 84px minmax(0,1fr)}}
 
 /* ── stage 51: HD charts (hdchart.js). The reading row is real text; the chart is a canvas drawn at the screen's own pixel density. ── */
 .hdc-slot{position:relative;min-width:0}
