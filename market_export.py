@@ -486,13 +486,21 @@ def run_tokens(out: Path) -> list:
     The full file is tens of megabytes, far too big for the Worker to read, so it is reduced here every night."""
     import requests
     r = requests.get("https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json", timeout=120, headers={"user-agent": "Mozilla/5.0"})
-    r.raise_for_status(); rows = r.json(); s, ix = {}, {}
+    r.raise_for_status(); rows = r.json(); s, ix, series = {}, {}, {}
+    EQ_SERIES = ("EQ", "BE", "BZ", "SM", "ST", "SZ")
     for x in rows:
         if x.get("exch_seg") != "NSE":
             continue
         sym, tk = str(x.get("symbol", "")), str(x.get("token", ""))
-        if sym.endswith("-EQ") and tk.isdigit():
-            s[sym[:-3]] = tk
+        ser = sym.rsplit("-", 1)[-1] if "-" in sym else ""
+        if ser in EQ_SERIES and tk.isdigit():                         # every share series, not only EQ: BE and BZ are trade-to-trade, SM and ST are SME shares
+            base = sym[: -len(ser) - 1]
+            if ser == "EQ" or base not in s:
+                s[base] = tk
+                if ser == "EQ":
+                    series.pop(base, None)
+                else:
+                    series[base] = ser
         elif x.get("instrumenttype") == "AMXIDX" and tk.isdigit():          # every NSE index, under its name with only letters and digits ("Nifty Midcap 100" -> NIFTYMIDCAP100)
             for label in (sym, str(x.get("name", ""))):             # under both of Angel One's labels for it
                 key = "".join(ch for ch in label.upper() if ch.isalnum())
@@ -503,8 +511,8 @@ def run_tokens(out: Path) -> list:
     if len(s) < 500:
         raise SystemExit(f"Angel One's symbol file looked wrong: only {len(s)} NSE shares found")
     out.mkdir(parents=True, exist_ok=True)
-    (out / "angel_tokens.json").write_text(json.dumps({"built": datetime.now().isoformat(timespec="minutes"), "n": len(s), "s": s, "i": ix}, separators=(",", ":")))
-    print(f"Angel One tokens: {len(s)} NSE shares, {len(ix)} indices: {', '.join(sorted(ix)[:80])}")
+    (out / "angel_tokens.json").write_text(json.dumps({"built": datetime.now().isoformat(timespec="minutes"), "n": len(s), "s": s, "i": ix, "t": series}, separators=(",", ":")))
+    print(f"Angel One tokens: {len(s)} NSE shares ({len(series)} outside the EQ series), {len(ix)} indices: {', '.join(sorted(ix)[:80])}")
     return ["angel_tokens.json"]
 
 
