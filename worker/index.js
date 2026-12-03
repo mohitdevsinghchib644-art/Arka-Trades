@@ -1545,7 +1545,7 @@ export function parseCsv(text) {                           // small CSV reader (
   }
   return rows;
 }
-async function deals(env, ctx) {
+async function deals(env, ctx, url) {                        // stage 52: ?s=SYMBOL returns that share's reported deals only (the Order flow page marks them as levels)
   const text = await repoFile(env, ctx, "arka_data/signals/deals.csv");
   if (text == null) return json({ deals: [] });
   const [head, ...rows] = parseCsv(text), ix = Object.fromEntries((head || []).map((h, i) => [h.trim(), i]));
@@ -1553,7 +1553,8 @@ async function deals(env, ctx) {
     .filter((d) => d.sym && d.cr > 0);
   const stamp = (d) => { const t = Date.parse(d.date); return isNaN(t) ? 0 : t; };
   out.sort((a, b) => stamp(b) - stamp(a) || b.cr - a.cr);
-  return json({ deals: out.slice(0, 60) });
+  const one = url ? cleanSym(url.searchParams.get("s")) : "";
+  return json({ deals: one ? out.filter((d) => d.sym === one).slice(0, 80) : out.slice(0, 60) });
 }
 // results of the nightly "Market data" job (the Streamlit engines run in Python on GitHub); only known file names are served
 // They live on the "market-data" branch (replaced each night, so the main branch and Cloudflare builds stay small); older runs wrote to main.
@@ -1875,7 +1876,7 @@ export default {
       if (p === "/api/alerts") return alertsApi(env, request, url, me);
       if (p === "/api/settings") return settingsApi(env, request, me);
       if (p === "/api/status") return statusApi(env, ctx, me);
-      if (p === "/api/deals") return deals(env, ctx);
+      if (p === "/api/deals") return deals(env, ctx, url);
       if (p === "/api/brief") return brief(env, ctx, url, request, me);
       if (p === "/api/market") return market(env, ctx, url);
       if (p === "/api/scan") return scanFile(env, ctx, url);
