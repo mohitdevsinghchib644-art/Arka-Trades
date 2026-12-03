@@ -200,6 +200,13 @@ export async function angelApi(env, ctx, url) {
   try {
     if (op === "quote") { const syms = (url.searchParams.get("s") || "").toUpperCase().split(",").map((x) => x.trim()).filter((x) => SYM_OK.test(x)).slice(0, 50), q = await angelQuotes(env, ctx, syms);
       return json({ at: Date.now(), quotes: Object.fromEntries(Object.entries(q).map(([k, v]) => [k, { ltp: v.ltp, open: v.open, high: v.high, low: v.low, prev: v.close, pct: v.percentChange, vol: v.tradeVolume, oi: v.opnInterest ?? null, buy: v.totBuyQuan ?? null, sell: v.totSellQuan ?? null, hi52: v["52WeekHigh"] > 0 ? v["52WeekHigh"] : null, lo52: v["52WeekLow"] > 0 ? v["52WeekLow"] : null, t: angelTime(v.exchTradeTime) ?? angelTime(v.exchFeedTime) ?? Math.floor(Date.now() / 1000) }])) }); }
+    if (op === "depth") {                                   // stage 50: the five best bids and offers for one share, straight from Angel One's quote (read only)
+      const sym = (url.searchParams.get("s") || "").toUpperCase().trim(); if (!SYM_OK.test(sym)) return fail(400, "Which share?");
+      const v = (await angelQuotes(env, ctx, [sym]))[sym]; if (!v) return fail(404, "No Angel One quote for " + sym + ".");
+      const lv = (a) => (Array.isArray(a) ? a.slice(0, 5).map((x) => ({ price: +x.price || 0, quantity: +x.quantity || 0, orders: +x.orders || 0 })) : []), dp = v.depth || {};
+      return json({ sym, at: Date.now(), time: angelTime(v.exchTradeTime) ? v.exchTradeTime : v.exchFeedTime || null, ltp: v.ltp, prev: v.close, open: v.open, high: v.high, low: v.low, vwap: v.avgPrice > 0 ? v.avgPrice : null, lastQty: v.lastTradeQty ?? null, vol: v.tradeVolume ?? null,
+        totBuy: v.totBuyQuan ?? 0, totSell: v.totSellQuan ?? 0, lower: v.lowerCircuit > 0 ? v.lowerCircuit : null, upper: v.upperCircuit > 0 ? v.upperCircuit : null, buy: lv(dp.buy), sell: lv(dp.sell) });
+    }
     if (op === "candles") {                                 // intraday or daily candles for one share: ?s=SBIN&i=FIVE_MINUTE&days=5
       const sym = (url.searchParams.get("s") || "").toUpperCase().trim(), iv = url.searchParams.get("i") || "FIVE_MINUTE"; if (!SYM_OK.test(sym) || !ANGEL_INT[iv]) return fail(400, "Which share and interval?");
       const T = await angelTokens(env, ctx), tk = T && angelToken(T, sym); if (!tk) return fail(404, "No Angel One token for " + sym + ".");
