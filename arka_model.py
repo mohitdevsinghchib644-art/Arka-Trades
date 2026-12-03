@@ -938,6 +938,26 @@ def build(P, say=print):
     return out, charts
 
 
+def factor_file(P, out, n=320):
+    """Stage 49: daily factor returns from the F&O universe, for the Portfolio page's risk split (arka_data/model/factors.json).
+    MKT is the equal-weight return of the universe. MOM, SIZE and VOL are the best third minus the worst third of the universe, ranked the evening before on
+    12-month momentum less the last month, 60-session traded value (small minus big) and 60-session volatility (high minus low). Each sector with four or more
+    stocks gets its equal-weight return minus MKT. Public prices only; nothing about anyone's holdings. A problem here never fails the model job."""
+    U = [u for u in out.get("universe", []) if u["sym"] in P["C"].columns]; syms = [u["sym"] for u in U]
+    if len(syms) < 60: return None
+    C = P["C"][syms].astype(float); V = P["V"][syms].astype(float); r = C.pct_change()
+    mom = (C.shift(22) / C.shift(253) - 1).shift(1); size = -(C * V).rolling(60, min_periods=40).median().shift(1); vol = r.rolling(60, min_periods=40).std().shift(1)
+    def spread(sig):
+        rk = sig.rank(axis=1, pct=True); hi = r.where(rk > 2 / 3).mean(axis=1); lo = r.where(rk <= 1 / 3).mean(axis=1); return hi - lo
+    mkt = r.mean(axis=1); F = {"MKT": mkt, "MOM": spread(mom), "SIZE": spread(size), "VOL": spread(vol)}; sec = {}
+    for u in U: sec.setdefault(u.get("sec") or "", []).append(u["sym"])
+    S = {k: r[v].mean(axis=1) - mkt for k, v in sec.items() if k and len(v) >= 4}
+    idx = r.index[-n:]; rd = lambda x: [None if v != v else round(float(v), 5) for v in x.reindex(idx)]
+    doc = {"v": 1, "asof": str(idx[-1])[:10], "n": len(syms), "d": [str(i)[:10] for i in idx], "f": {k: rd(v) for k, v in F.items()}, "sec": {k: rd(v) for k, v in S.items()}}
+    OUT.mkdir(parents=True, exist_ok=True); (OUT / "factors.json").write_text(json.dumps(doc, separators=(",", ":")))
+    return doc
+
+
 def save(out, charts):
     OUT.mkdir(parents=True, exist_ok=True); hist = out.pop("_day_hist", None)
     if hist is not None: hist.to_csv(OUT / "day_picks.csv", index=False)       # every past day's 20 best short ranks: the intraday lab checks them on five-minute prices
@@ -1046,6 +1066,10 @@ def main(argv=None):
     if not a.no_topup:
         print("added from NSE:", SE.top_up(P, datetime.now(SE.IST).date(), SE.http_fetch) or "nothing newer")
     SE.finish(P); out, charts = build(P); save(out, charts); B = out["books"]
+    try:
+        fd = factor_file(P, out); print("factor file:", f"{len(fd['d'])} sessions, {len(fd['sec'])} sectors, to {fd['asof']}" if fd else "skipped (too few stocks)")
+    except Exception as e:                                                      # the Portfolio page's risk split; never fails the model job
+        print("factor file failed:", str(e)[:200])
     try:
         print(telegram_plan(out))
     except Exception as e:                                                      # a Telegram problem never fails the model job
