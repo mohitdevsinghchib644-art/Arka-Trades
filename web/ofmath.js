@@ -88,6 +88,42 @@ export function heat(F, B, bins = 96) {                      // volume traded in
   for (let j = 0; j < n; j++) for (let i = B.from[j]; i <= B.to[j]; i++) { const a = Math.min(bins - 1, Math.floor((F.l[i] - lo) / step)), b = Math.min(bins - 1, Math.floor((F.h[i] - lo) / step)), w = F.v[i] / (b - a + 1); for (let k = a; k <= b; k++) v[j * bins + k] += w; }
   const nz = Array.from(v).filter((x) => x > 0).sort((x, y) => x - y); return { lo, step, n: bins, v, max: nz[nz.length - 1] || 1, ref: nz[Math.floor(nz.length * 0.96)] || 1 };
 }
+export function heatCuts(sorted, shape = 2.2) {              // colour by rank: the price-time cells are ranked, and the palette is spread over the ranks (most cells cool, the top few per cent hot)
+  const q = new Float32Array(256), m = sorted.length; if (!m) return q; for (let c = 0; c < 256; c++) q[c] = sorted[Math.min(m - 1, Math.floor(Math.pow(c / 255, 1 / shape) * (m - 1)))]; q[0] = 0; return q;
+}
+export function memory(F, B, o = {}) {
+  // Volume memory: at every bar, the volume traded at each price so far, with older trading fading (it halves every `half` bars).
+  // A price where a lot changed hands stays lit to the right as a band, so you see it before price comes back to it. It is traded volume,
+  // exact to the candle size. It is not resting orders: nobody sells past order-book depth for NSE shares to retail accounts.
+  let lo = Infinity, hi = -Infinity; for (let i = 0; i < F.t.length; i++) { lo = Math.min(lo, F.l[i]); hi = Math.max(hi, F.h[i]); }
+  if (!(hi > lo)) return null; const N = B.t.length, step = niceTick((hi - lo) / (o.rows || 170)), base = Math.floor(lo / step + 1e-9) * step, n = Math.max(1, Math.ceil((hi - base) / step - 1e-9));
+  const half = o.half || Math.max(12, Math.round(N / 3.5)), keep = Math.pow(0.5, 1 / half), col = new Float64Array(n), v = new Float32Array(N * n);
+  for (let j = 0; j < N; j++) { for (let k = 0; k < n; k++) col[k] *= keep;
+    for (let i = B.from[j]; i <= B.to[j]; i++) { const a = Math.min(n - 1, Math.max(0, Math.floor((F.l[i] - base) / step))), z = Math.min(n - 1, Math.max(0, Math.floor((F.h[i] - base) / step))), w = F.v[i] / (z - a + 1); for (let k = a; k <= z; k++) col[k] += w; }
+    for (let k = 0; k < n; k++) v[j * n + k] = col[k]; }
+  const nz = Array.from(v.subarray(Math.floor(N * 0.4) * n)).filter((x) => x > 0).sort((x, y) => x - y);      // colours are ranked on the later 60% of the bars, where the memory has had time to build
+  return { lo: base, step, n, v, half, max: nz[nz.length - 1] || 1, ref: nz[Math.floor(nz.length * 0.997)] || 1, q: heatCuts(nz, 4.2) };
+}
+const monday = (t) => { const d = new Date(t.slice(0, 10) + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
+const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], DOW3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+export function sprofiles(F, B, by = "day", rows = 26) {
+  // One volume profile per session (or per week, or per month): volume at each price, the busiest price (POC), the value area (70% of the volume),
+  // whether the POC has traded again since (a "naked" POC has not), and how the POC moved while the session was building (the developing POC).
+  const key = by === "month" ? (t) => t.slice(0, 7) : by === "week" ? monday : day, N = B.t.length, G = [], dl = estDelta(F);
+  for (let j = 0; j < N; j++) { const k = key(B.t[j]); if (!G.length || G[G.length - 1].k !== k) G.push({ k, a: j, b: j }); else G[G.length - 1].b = j; }
+  const rng = G.map((g) => { let h = -Infinity, l = Infinity; for (let j = g.a; j <= g.b; j++) { h = Math.max(h, B.h[j]); l = Math.min(l, B.l[j]); } return h - l; }).filter((x) => x > 0);
+  const step = niceTick(med(rng) / rows) || 1, dpoc = new Array(N).fill(null), list = [];
+  for (const g of G) { let h = -Infinity, l = Infinity; for (let j = g.a; j <= g.b; j++) { h = Math.max(h, B.h[j]); l = Math.min(l, B.l[j]); }
+    const lo = Math.floor(l / step + 1e-9) * step, n = Math.max(1, Math.ceil((h - lo) / step - 1e-9)), vol = new Array(n).fill(0), del = new Array(n).fill(0); let pk = 0;
+    for (let j = g.a; j <= g.b; j++) { for (let i = B.from[j]; i <= B.to[j]; i++) { const a = Math.min(n - 1, Math.max(0, Math.floor((F.l[i] - lo) / step))), z = Math.min(n - 1, Math.max(0, Math.floor((F.h[i] - lo) / step))), w = F.v[i] / (z - a + 1), dw = dl[i] / (z - a + 1); for (let k = a; k <= z; k++) { vol[k] += w; del[k] += dw; if (vol[k] > vol[pk]) pk = k; } }
+      dpoc[j] = lo + (pk + 0.5) * step; }
+    const tot = sum(vol); if (!(tot > 0)) continue; let poc = 0; const mid = (n - 1) / 2; vol.forEach((x, k) => { if (x > vol[poc] * (1 + 1e-9) || (x >= vol[poc] * (1 - 1e-9) && Math.abs(k - mid) < Math.abs(poc - mid))) poc = k; });      // equal rows: the one nearest the middle of the range
+    let va0 = poc, va1 = poc, acc = vol[poc]; while (acc < 0.7 * tot && (va0 > 0 || va1 < n - 1)) { const dn = va0 > 0 ? vol[va0 - 1] : -1, up = va1 < n - 1 ? vol[va1 + 1] : -1; if (up >= dn) { va1++; acc += vol[va1]; } else { va0--; acc += vol[va0]; } }
+    const pocP = lo + (poc + 0.5) * step; let ext = N - 1, naked = g.b < N - 1; for (let j = g.b + 1; j < N; j++) if (B.l[j] <= pocP && B.h[j] >= pocP) { ext = j; naked = false; break; }
+    const t0 = B.t[g.a], d0 = new Date(t0.slice(0, 10) + "T00:00:00Z"), name = by === "month" ? `${MON3[+t0.slice(5, 7) - 1]} ${t0.slice(0, 4)}` : by === "week" ? `Week of ${+g.k.slice(8)} ${MON3[+g.k.slice(5, 7) - 1]}` : `${DOW3[d0.getUTCDay()]} ${+t0.slice(8, 10)} ${MON3[+t0.slice(5, 7) - 1]}`;
+    list.push({ k: g.k, name, a: g.a, b: g.b, lo, n, vol, del, poc, va0, va1, tot, delta: sum(del), max: vol[poc], pocP, vahP: lo + (va1 + 1) * step, valP: lo + va0 * step, hi: h, low: l, naked, ext, open: g.b === N - 1 }); }
+  return { step, by, list, dpoc };
+}
 export function clusters(F, B, rows = 9, ratio = 3) {        // the footprint: inside every bar, volume at each price split into (estimated) selling and buying, with imbalances and the bar's busiest price
   const n = B.t.length, step = niceTick(med(B.h.map((h, j) => h - B.l[j]).filter((x) => x > 0)) / rows) || 1, dl = estDelta(F), bars = [];
   for (let j = 0; j < n; j++) { const lo = Math.floor(B.l[j] / step + 1e-9) * step, m = Math.max(1, Math.ceil((B.h[j] - lo) / step - 1e-9)), b = new Array(m).fill(0), s = new Array(m).fill(0);
@@ -96,8 +132,10 @@ export function clusters(F, B, rows = 9, ratio = 3) {        // the footprint: i
     let poc = 0; const tot = b.map((x, k) => x + s[k]); tot.forEach((x, k) => { if (x > tot[poc]) poc = k; }); const floor = 0.04 * sum(tot), ib = [], is = [];
     for (let k = 0; k < m; k++) { if (k > 0 && b[k] >= ratio * s[k - 1] && b[k] > floor) ib.push(k); if (k < m - 1 && s[k] >= ratio * b[k + 1] && s[k] > floor) is.push(k); }      // diagonal: buyers lifting at a price against sellers hitting one step lower
     const run = (a) => { let best = 0, cur = 0; a.forEach((k, i) => { cur = i && k === a[i - 1] + 1 ? cur + 1 : 1; best = Math.max(best, cur); }); return best; };
-    bars.push({ lo, n: m, b, s, poc, ib, is, stackB: run(ib) >= 3, stackS: run(is) >= 3, delta: sum(b) - sum(s), vol: sum(tot) }); }
-  return { step, bars };
+    let va0 = poc, va1 = poc, acc = tot[poc]; const all = sum(tot); while (acc < 0.7 * all && (va0 > 0 || va1 < m - 1)) { const dn = va0 > 0 ? tot[va0 - 1] : -1, up = va1 < m - 1 ? tot[va1 + 1] : -1; if (up >= dn) { va1++; acc += tot[va1]; } else { va0--; acc += tot[va0]; } }
+    const runs = (a) => { const out = []; let st = null; a.forEach((k, i) => { if (i && k === a[i - 1] + 1) return; if (st != null && a[i - 1] - st >= 2) out.push([st, a[i - 1]]); st = k; }); if (st != null && a.length && a[a.length - 1] - st >= 2) out.push([st, a[a.length - 1]]); return out; };      // three or more imbalances on neighbouring prices: a stacked imbalance
+    bars.push({ lo, n: m, b, s, poc, ib, is, va0, va1, stackB: run(ib) >= 3, stackS: run(is) >= 3, runB: runs(ib), runS: runs(is), delta: sum(b) - sum(s), vol: all }); }
+  return { step, bars, ratio };
 }
 export function sessions(F) {                                // one record a day: range, value area, the first hour (initial balance) and the first 15 minutes (opening range)
   const out = [], N = F.t.length, dl = estDelta(F); let s = 0;
@@ -129,7 +167,8 @@ export function keyLevels(F, S, o = {}) {                    // the levels a des
     for (const k of [20, 50, 200]) add("ma" + k, `${k}-day avg`, avg(k), "day", `average close of the last ${k} sessions`); }
   const X = o.opt; if (X) { add("cw", "Call wall", X.call_wall, "opt", "strike with the most call open interest: option writers defend it as a ceiling"); add("pw", "Put wall", X.put_wall, "opt", "strike with the most put open interest: option writers defend it as a floor"); add("mp", "Max pain", X.max_pain, "opt", "expiry price at which option buyers lose the most");
     add("gf", "Gamma flip", X.flip, "opt", "above it dealers' hedging steadies price, below it their hedging adds to moves"); (X.puts || []).forEach((p, i) => add("pw" + (i + 2), "Put wall " + (i + 2), p, "opt", "next-largest put open interest")); (X.calls || []).forEach((p, i) => add("cw" + (i + 2), "Call wall " + (i + 2), p, "opt", "next-largest call open interest")); }
-  return L.filter((x) => Math.abs(x.p / last - 1) < (o.daily ? 0.6 : 0.15)).sort((a, b) => b.p - a.p);
+  for (const x of o.extra || []) if (x && x.p > 0 && isFinite(x.p) && !(o.daily && (x.g === "piv" || /^dma/.test(x.k)))) L.push(x);
+  return L.filter((x) => x.g === "band" || /^[hl]52$/.test(x.k) || Math.abs(x.p / last - 1) < (o.daily ? 0.6 : 0.15)).sort((a, b) => b.p - a.p);
 }
 export function confluence(L, last, tol = 0.0025) {          // levels that sit on top of each other: three or more within a quarter of a percent make a zone
   const s = L.slice().sort((a, b) => a.p - b.p), out = []; let g = [];
@@ -185,9 +224,70 @@ export function tapeRead(R, win = 20) {                      // the running delt
     if (p.ask != null && p.bid != null && z.dv > 0 && mdv > 0 && z.dv >= 3 * mdv) { const tk = Math.abs(z.ltp - p.ltp), sp = Math.max(p.ask - p.bid, 1e-9); if (tk >= 4 * sp) ev.push({ i, k: "SWEEP", side: z.ltp > p.ltp ? "up" : "dn", p: z.ltp, d: `${z.dv.toLocaleString("en-IN")} traded as price moved ${f(tk)} in one sample: a sweep through several levels` }); } }
   return { cvd, buy, sell, mdv, big, ev: ev.slice(-16), lv };
 }
-export function tapeGrid(R, cap = 220) {                     // the recorded book as a time-by-price grid of resting size (the liquidity ribbon around price)
+export function tapeGrid(R, cap = 220) {
+  // The recorded book as a time-by-price grid of resting size. The feed shows five levels a side. When price moves away from a level, the size last
+  // seen there is kept (drawn dimmer, because it is no longer confirmed) until that price comes back into the window or trades. So the map widens through the day.
   let lo = Infinity, hi = -Infinity, gap = Infinity; for (const r of R) { for (const side of [r.b, r.s]) for (let k = 0; k < side.length; k++) { lo = Math.min(lo, side[k][0]); hi = Math.max(hi, side[k][0]); if (k) { const g = Math.abs(side[k][0] - side[k - 1][0]); if (g > 1e-9) gap = Math.min(gap, g); } } lo = Math.min(lo, r.ltp); hi = Math.max(hi, r.ltp); }
   if (!(hi > lo) || !isFinite(gap)) return null; let step = +gap.toFixed(4); while ((hi - lo) / step > cap) step *= 2;
-  const n = Math.floor((hi - lo) / step + 1e-6) + 1, v = new Float32Array(R.length * n); R.forEach((r, i) => { for (const [p, q] of [...r.b, ...r.s]) { const k = Math.min(n - 1, Math.max(0, Math.round((p - lo) / step))); v[i * n + k] += q; } });
-  const nz = Array.from(v).filter((x) => x > 0).sort((x, y) => x - y); return { lo: lo - step / 2, step, n, v, max: nz[nz.length - 1] || 1, ref: nz[Math.floor(nz.length * 0.97)] || 1 };
+  const n = Math.floor((hi - lo) / step + 1e-6) + 1, K = (p) => Math.min(n - 1, Math.max(0, Math.round((p - lo) / step))), v = new Float32Array(R.length * n), cur = new Float32Array(n), sd = new Int8Array(n), keep = Math.pow(0.5, 1 / 100); let seen = 0;
+  R.forEach((r, i) => { const all = [...r.b.map((x) => [K(x[0]), x[1], 1]), ...r.s.map((x) => [K(x[0]), x[1], -1])]; if (!all.length) { for (let k = 0; k < n; k++) v[i * n + k] = cur[k] * 0.5; return; }
+    let k0 = n, k1 = -1; for (const [k] of all) { if (k < k0) k0 = k; if (k > k1) k1 = k; }
+    for (let k = k0; k <= k1; k++) cur[k] = 0;                // inside the window the feed is the truth: a price it no longer lists has no orders
+    for (let k = 0; k < n; k++) if ((k < k0 || k > k1) && cur[k] > 0) cur[k] *= keep;      // a remembered size fades as it ages: it halves about every five minutes
+    for (const [k, q, side] of all) { cur[k] += q; sd[k] = side; }
+    if (i) { const p = R[i - 1], a = K(Math.min(p.ltp, r.ltp)), z = K(Math.max(p.ltp, r.ltp)); for (let k = a; k <= z; k++) if (k < k0 || k > k1) cur[k] = 0; }      // price traded through a remembered level: it is gone
+    for (let k = 0; k < n; k++) { const x = cur[k]; if (x > 0) { v[i * n + k] = k >= k0 && k <= k1 ? x : x * 0.5; if (k < k0 || k > k1) seen++; } } });
+  const nz = Array.from(v).filter((x) => x > 0).sort((x, y) => x - y), last = R[R.length - 1], cob = last ? [...last.s.map((x) => ({ p: x[0], q: x[1], side: -1 })), ...last.b.map((x) => ({ p: x[0], q: x[1], side: 1 }))] : [];
+  return { lo: lo - step / 2, step, n, v, max: nz[nz.length - 1] || 1, ref: nz[Math.floor(nz.length * 0.97)] || 1, q: heatCuts(nz, 2.6), cob, seen };
 }
+
+// ── levels every NSE share has, options or not (stage 52) ──
+// The exchange's price band for the day, higher-timeframe highs, lows and averages, unfilled gaps, floor pivots and the central pivot range,
+// round numbers, second-busiest prices in the profile, the days most shares were taken for delivery, and reported bulk and block deals.
+const lv = (k, n, p, g, why) => ({ k, n, p, g, why }), inr2 = (p) => p.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export function dailyLevels(Dy, last) {                      // from daily candles: 52-week extremes, last week's and last month's range, the long averages, and gaps not yet filled
+  const out = [], n = Dy && Dy.t ? Dy.t.length : 0; if (n < 30) return out; const wk = (t) => { const d = new Date(t.slice(0, 10) + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); }, mo = (t) => t.slice(0, 7);
+  const e = n - 1, a = Math.max(0, e - 250), hi = (i0, i1) => Math.max(...Dy.h.slice(i0, i1)), lo = (i0, i1) => Math.min(...Dy.l.slice(i0, i1));
+  if (e - a >= 60) { out.push(lv("h52", "52-week high", hi(a, e), "htf", `highest price of the last ${e - a} sessions`)); out.push(lv("l52", "52-week low", lo(a, e), "htf", `lowest price of the last ${e - a} sessions`)); }
+  const span = (key) => { const cur = key(Dy.t[e]); let j = e; while (j >= 0 && key(Dy.t[j]) === cur) j--; if (j < 0) return null; const prev = key(Dy.t[j]); let i = j; while (i >= 0 && key(Dy.t[i]) === prev) i--; return [i + 1, j + 1]; };
+  const w = span(wk), m = span(mo); if (w) { out.push(lv("pwh", "Last week's high", hi(w[0], w[1]), "htf", "highest price of the previous week")); out.push(lv("pwl", "Last week's low", lo(w[0], w[1]), "htf", "lowest price of the previous week")); }
+  if (m) { out.push(lv("pmh", "Last month's high", hi(m[0], m[1]), "htf", "highest price of the previous month")); out.push(lv("pml", "Last month's low", lo(m[0], m[1]), "htf", "lowest price of the previous month")); }
+  for (const k of [20, 50, 200]) if (e >= k) out.push(lv("dma" + k, `${k}-day avg`, sum(Dy.c.slice(e - k, e)) / k, "htf", `average close of the ${k} sessions before today`));
+  const gaps = []; for (let i = Math.max(1, e - 120); i < e; i++) { if (Dy.l[i] > Dy.h[i - 1]) { let top = Dy.l[i]; for (let j = i + 1; j <= e && top > Dy.h[i - 1]; j++) top = Math.min(top, Dy.l[j]); if (top > Dy.h[i - 1] * 1.002) gaps.push([Dy.t[i].slice(0, 10), Dy.h[i - 1], top, "up"]); }
+    if (Dy.h[i] < Dy.l[i - 1]) { let bot = Dy.h[i]; for (let j = i + 1; j <= e && bot < Dy.l[i - 1]; j++) bot = Math.max(bot, Dy.h[j]); if (bot < Dy.l[i - 1] * 0.998) gaps.push([Dy.t[i].slice(0, 10), bot, Dy.l[i - 1], "dn"]); } }
+  gaps.sort((x, y) => Math.abs((x[1] + x[2]) / 2 - last) - Math.abs((y[1] + y[2]) / 2 - last)).slice(0, 3).forEach(([d, b, t, s]) => { const far = last > t ? b : last < b ? t : null, tag = `${d.slice(8)}/${d.slice(5, 7)}`;
+    out.push(lv("gap" + d, "Gap", far == null ? (b + t) / 2 : last > t ? t : b, "gap", `${s === "up" ? "gap up" : "gap down"} of ${tag}, still open between ${inr2(b)} and ${inr2(t)}: price has not traded through it since`)); });
+  return out;
+}
+export function pivots(y) {                                  // floor pivots and the central pivot range from the previous session's high, low and close
+  if (!y || !(y.h > 0)) return []; const P = (y.h + y.l + y.c) / 3, bc = (y.h + y.l) / 2, tc = 2 * P - bc, r = y.h - y.l;
+  return [lv("pp", "Pivot", P, "piv", "(high + low + close) ÷ 3 of the previous session"), lv("r1", "R1", 2 * P - y.l, "piv", "first floor-pivot resistance"), lv("s1", "S1", 2 * P - y.h, "piv", "first floor-pivot support"), lv("r2", "R2", P + r, "piv", "second floor-pivot resistance"), lv("s2", "S2", P - r, "piv", "second floor-pivot support"),
+    lv("tc", "CPR top", Math.max(tc, bc), "piv", "top of the central pivot range"), lv("bc", "CPR bottom", Math.min(tc, bc), "piv", "bottom of the central pivot range")];
+}
+export function roundLevels(last) {                          // whole numbers traders watch: the two above and the two below
+  if (!(last > 0)) return []; const st = last < 50 ? 5 : last < 200 ? 10 : last < 1000 ? 50 : last < 5000 ? 100 : last < 20000 ? 500 : 1000, b = Math.floor(last / st) * st, out = [];
+  for (const p of [b - st, b, b + st, b + 2 * st]) if (p > 0 && Math.abs(p - last) > st * 0.02) out.push(lv("rn" + p, "Round " + p.toLocaleString("en-IN"), p, "rnd", "a whole number: resting orders tend to collect at these"));
+  return out;
+}
+export function shelves(P, max = 3) {                        // other busy prices in the profile besides the busiest: clear peaks with a dip between them and their neighbours
+  if (!P) return []; const v = P.vol, n = v.length, top = v[P.pocK], out = [];
+  for (let k = 2; k < n - 2; k++) { if (Math.abs(k - P.pocK) < 4 || v[k] < 0.55 * top || v[k] < v[k - 1] || v[k] < v[k + 1] || v[k] < v[k - 2] || v[k] < v[k + 2]) continue; const a = Math.min(k, P.pocK), b = Math.max(k, P.pocK); let dip = Infinity; for (let j = a + 1; j < b; j++) dip = Math.min(dip, v[j]); if (dip <= 0.75 * v[k]) out.push([v[k], P.lo + (k + 0.5) * P.step]); }
+  return out.sort((x, y) => y[0] - x[0]).slice(0, max).map(([q, p], i) => lv("hvn" + i, "Volume shelf", p, "vol", `a second busy price: ${Math.round((q / top) * 100)}% of the volume at the busiest price traded here`));
+}
+export function delivery(d, look = 60) {                     // shares actually taken for delivery each day (NSE's own figure): the usual share, the latest, and the heaviest days
+  if (!d || !d.d || d.d.length < 25) return null; const n = d.d.length, pct = d.d.map((_, i) => (d.v[i] > 0 ? (d.q[i] / d.v[i]) * 100 : null)), avg = (a, b) => { const x = pct.slice(a, b).filter((y) => y != null); return x.length ? sum(x) / x.length : null; };
+  const a0 = Math.max(0, n - look), mq = med(d.q.slice(a0, n).filter((x) => x > 0)), days = [];
+  for (let i = a0; i < n; i++) if (mq > 0 && d.q[i] >= 2 * mq && pct[i] != null) days.push({ i, day: d.d[i], close: d.c[i], pct: pct[i], x: d.q[i] / mq, qty: d.q[i], up: d.c[i] >= d.p[i] });
+  days.sort((x, y) => y.qty - x.qty); const last = pct[n - 1], a5 = avg(n - 6, n - 1), a20 = avg(n - 21, n - 1), ch5 = d.c[n - 1] / d.c[Math.max(0, n - 6)] - 1, r5 = avg(n - 5, n);
+  const read = r5 != null && a20 ? (r5 >= 1.2 * a20 ? (ch5 >= 0 ? ["up", "Delivery is rising with price", "More of the volume is being taken home than usual while price holds or rises: the mark of accumulation."] : ["dn", "Delivery is rising while price falls", "More shares are changing hands for keeps as price falls: holders are selling out to new owners."])
+    : r5 <= 0.8 * a20 ? ["", "Delivery is below usual", "Most of the recent volume was intraday trading, not shares taken home: moves on it carry less weight."] : ["", "Delivery is near its usual share", "Nothing unusual in how much of the volume is taken for delivery."]) : null;
+  return { day: d.d[n - 1], last, a5, a20, r5, pct, dates: d.d, days: days.slice(0, 3), read, top: days[0] || null };
+}
+export function deliveryLevels(D) { return D ? D.days.map((x, i) => lv("dlv" + i, "Delivery day", x.close, "dlv", `close of ${x.day.slice(8)}/${x.day.slice(5, 7)}, when ${x.pct.toFixed(0)}% of the volume was taken for delivery (${x.x.toFixed(1)}× the usual quantity)`)) : []; }
+export function dealRows(rows, sym) {                        // reported bulk and block deals in this share: one line per day and side, biggest value first
+  const by = new Map(), mon = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 }, iso = (s) => { const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(String(s || "").trim()); return m ? `${m[3]}-${String(mon[m[2].toUpperCase()] || 0).padStart(2, "0")}-${m[1].padStart(2, "0")}` : String(s || "").slice(0, 10); };
+  for (const r of rows || []) { if (!r || r.sym !== sym || !(r.price > 0) || !(r.qty > 0)) continue; const day = iso(r.date), side = /^B/i.test(r.side) ? "buy" : "sell", k = day + "|" + side + "|" + r.kind, g = by.get(k) || { day, side, kind: r.kind, qty: 0, val: 0, cr: 0, who: new Map() }; g.qty += r.qty; g.val += r.qty * r.price; g.cr += r.cr || 0; g.who.set(r.who, (g.who.get(r.who) || 0) + r.qty); by.set(k, g); }
+  return [...by.values()].map((g) => ({ day: g.day, side: g.side, kind: g.kind, qty: g.qty, price: g.val / g.qty, cr: g.cr, who: [...g.who.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]) })).sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.cr - a.cr));
+}
+export function dealLevels(R, max = 3) { return R.slice().sort((a, b) => b.cr - a.cr).slice(0, max).map((x, i) => lv("deal" + i, `${x.kind} ${x.side}`, x.price, "deal", `${x.kind.toLowerCase()} deal of ${x.day.slice(8)}/${x.day.slice(5, 7)}: ${x.who[0] || "a reported party"}${x.who.length > 1 ? ` and ${x.who.length - 1} more` : ""} ${x.side === "buy" ? "bought" : "sold"} ₹${x.cr.toFixed(1)} Cr at an average of ${inr2(x.price)}`)); }
+export function bandLevels(q) { return q && q.upper > 0 && q.lower > 0 ? [lv("ucl", "Upper circuit", q.upper, "band", "today's price band ceiling: the exchange accepts no trade above it"), lv("lcl", "Lower circuit", q.lower, "band", "today's price band floor: the exchange accepts no trade below it")] : []; }

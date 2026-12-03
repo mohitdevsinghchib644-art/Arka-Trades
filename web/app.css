@@ -1289,6 +1289,8 @@ select:not([multiple]){-webkit-appearance:none;appearance:none;background-image:
 .of-kl td:first-child{white-space:normal;min-width:170px} .of-kl td small{display:block;font-size:11.5px;font-weight:400;color:var(--tx3);margin-top:1px;white-space:normal} .of-kl tr.now td{background:rgba(245,165,36,.07);border-top:1px solid rgba(245,165,36,.35);border-bottom:1px solid rgba(245,165,36,.35)} .of-kl tr.opt td:first-child>b{color:#E879F9} .of-kl .chip{vertical-align:1px;margin-left:4px}
 .of-2>div{min-width:0} @media (max-width:900px){.of-2{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:699px){.of-bar .of-find{flex:1 1 100%} .of-bar .of-vw{flex:1 1 100%} .of-bar .of-vw button{flex:1 1 0;padding:0 4px;font-size:13px} .of-bar .of-tf{flex:1 1 auto} .of-bar .of-tf button{flex:1 1 0} .of-bar .rf{margin-left:0} .of-bar2 select{flex:1 1 calc(50% - 4px);min-width:0;max-width:none;font-size:13px} .of-dh,.of-dl,.of-dm{grid-template-columns:minmax(0,1fr) 84px minmax(0,1fr)}}
+.of-who{white-space:normal;min-width:150px;font-size:12.5px} .of-who small{color:var(--tx3)}
+.of-all{margin-top:8px;width:100%;height:36px;font-size:13px}
 
 /* ── stage 51: HD charts (hdchart.js). The reading row is real text; the chart is a canvas drawn at the screen's own pixel density. ── */
 .hdc-slot{position:relative;min-width:0}
