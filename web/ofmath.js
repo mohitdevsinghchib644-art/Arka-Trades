@@ -150,6 +150,32 @@ export function periodVwap(F, by = "week") {                 // VWAP that restar
   for (let i = 1; i <= F.t.length; i++) if (i === F.t.length || key(F.t[i]) !== key(F.t[s])) { if (!first) for (const x of vwapFrom(F, s, i - 1)) out[x.i] = x.vwap; first = false; s = i; }
   return out;
 }
+export function rvol(F, look = 10) {
+  // Relative volume by time of day: a session's volume so far, against the average volume by the same clock time over the sessions before it (up to `look`).
+  // 1.0 = a usual day so far. The first session in the data has nothing to compare with and is left empty.
+  const N = F.t.length, out = new Array(N).fill(null), hist = [], S = []; let s = 0;
+  for (let i = 1; i <= N; i++) if (i === N || day(F.t[i]) !== day(F.t[s])) { S.push([s, i - 1]); s = i; }
+  for (const [a, b] of S) { const cum = new Map(); let c = 0; for (let k = a; k <= b; k++) { c += F.v[k]; cum.set(mins(F.t[k]), c); }
+    const prev = hist.slice(-look); if (prev.length) { c = 0; for (let k = a; k <= b; k++) { c += F.v[k]; const m = mins(F.t[k]); let tot = 0, n = 0; for (const h of prev) { let v = null; for (const [mm, cv] of h) { if (mm <= m) v = cv; else break; } if (v != null) { tot += v; n++; } } out[k] = n && tot > 0 ? c / (tot / n) : null; } }
+    hist.push([...cum.entries()]); }
+  return { v: out, last: out[N - 1], days: Math.min(look, Math.max(0, S.length - 1)) };
+}
+export function versus(F, B, I) {                            // a share against an index: each bar's move minus the index's move over the same time, and the running total, in percentage points
+  if (!I || !I.t || !I.t.length) return null; const at = new Map(); I.t.forEach((t, i) => at.set(t.slice(0, 16), I.c[i])); const n = B.t.length, ix = new Array(n).fill(null); let lastC = null, k = 0;
+  for (let j = 0; j < n; j++) { const key = F.t[B.to[j]].slice(0, 16); if (at.has(key)) lastC = at.get(key); else { while (k < I.t.length && I.t[k].slice(0, 16) <= key) { lastC = I.c[k]; k++; } } ix[j] = lastC; }
+  const bar = new Array(n).fill(null), run = new Array(n).fill(null); let j0 = ix.findIndex((x) => x > 0); if (j0 < 0) return null; let acc = 0; run[j0] = 0;
+  for (let j = j0 + 1; j < n; j++) { if (!(ix[j] > 0) || !(ix[j - 1] > 0)) { run[j] = acc; continue; } const d = (B.c[j] / B.c[j - 1] - 1) * 100 - (ix[j] / ix[j - 1] - 1) * 100; bar[j] = d; acc += d; run[j] = acc; }
+  const dayOf = (j) => B.t[j].slice(0, 10), lastDay = dayOf(n - 1); let f = n - 1; while (f > 0 && dayOf(f - 1) === lastDay) f--; const p = f > 0 ? f - 1 : f;      // the latest session against the close before it
+  return { ix, bar, run, today: { stock: (B.c[n - 1] / B.c[p] - 1) * 100, index: ix[p] > 0 && ix[n - 1] > 0 ? (ix[n - 1] / ix[p] - 1) * 100 : null } };
+}
+export function buildup(H, n = 10) {                         // futures open interest against price, day by day: who is adding and who is leaving
+  if (!H || !H.date || H.date.length < 2) return []; const out = [];
+  for (let i = Math.max(1, H.date.length - n); i < H.date.length; i++) { const p0 = H.px[i - 1], p1 = H.px[i], o0 = H.oi[i - 1], o1 = H.oi[i]; if (!(p0 > 0 && p1 > 0 && o0 > 0 && o1 > 0)) continue; const dp = (p1 / p0 - 1) * 100, doi = (o1 / o0 - 1) * 100;
+    const k = Math.abs(doi) < 0.5 ? "flat" : dp >= 0 && doi > 0 ? "long" : dp < 0 && doi > 0 ? "short" : dp >= 0 ? "cover" : "unwind";
+    out.push({ day: H.date[i], dp, doi, oi: o1, k, name: { flat: "Little change in open interest", long: "Long build-up", short: "Short build-up", cover: "Short covering", unwind: "Long unwinding" }[k], side: k === "long" || k === "cover" ? "up" : k === "flat" ? "" : "dn",
+      why: { flat: "open interest moved less than half a percent", long: "price up with open interest up: new longs", short: "price down with open interest up: new shorts", cover: "price up with open interest down: shorts buying back", unwind: "price down with open interest down: longs selling out" }[k] }); }
+  return out;
+}
 export function clusters(F, B, rows = 9, ratio = 3) {        // the footprint: inside every bar, volume at each price split into (estimated) selling and buying, with imbalances and the bar's busiest price
   const n = B.t.length, step = niceTick(med(B.h.map((h, j) => h - B.l[j]).filter((x) => x > 0)) / rows) || 1, dl = estDelta(F), bars = [];
   for (let j = 0; j < n; j++) { const lo = Math.floor(B.l[j] / step + 1e-9) * step, m = Math.max(1, Math.ceil((B.h[j] - lo) / step - 1e-9)), b = new Array(m).fill(0), s = new Array(m).fill(0);
