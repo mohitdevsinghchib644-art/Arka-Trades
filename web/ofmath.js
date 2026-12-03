@@ -2,6 +2,7 @@
 // Honest limits: Angel One gives candles and a five-level book, not the trade tape. VWAP and the volume profile are exact to the candle size used.
 // "Delta" and "big volume" are ESTIMATES from candles: a bar's volume is split into buying and selling by where it closed in its range.
 const sum = (a) => a.reduce((x, y) => x + y, 0);
+export const CFG = { va: 0.7 };                             // stage 54: the share of volume that makes the value area (the page sets it from the reader's choice)
 const day = (t) => t.slice(0, 10), hm = (t) => t.slice(11, 16);
 export const TF = { "5m": { fine: "ONE_MINUTE", days: 5, mins: 5, label: "5 minutes · last 5 days" }, "15m": { fine: "ONE_MINUTE", days: 12, mins: 15, label: "15 minutes · last 12 days" },
   "1h": { fine: "FIFTEEN_MINUTE", days: 60, mins: 60, label: "1 hour · last 60 days" }, "1D": { fine: "ONE_HOUR", days: 250, mins: 0, label: "Daily · last 250 days" } };
@@ -42,7 +43,7 @@ export function profile(F, i0 = 0, i1 = F.t.length - 1, bins = 48) {
   const tot = sum(vol); if (!(tot > 0)) return null;
   let poc = 0; vol.forEach((v, k) => { if (v > vol[poc]) poc = k; });
   let a = poc, b = poc, acc = vol[poc];                      // the value area: grow from the busiest price until 70% of the volume is inside
-  while (acc < 0.7 * tot && (a > 0 || b < bins - 1)) { const dn = a > 0 ? vol[a - 1] : -1, up = b < bins - 1 ? vol[b + 1] : -1; if (up >= dn) { b++; acc += vol[b]; } else { a--; acc += vol[a]; } }
+  while (acc < CFG.va * tot && (a > 0 || b < bins - 1)) { const dn = a > 0 ? vol[a - 1] : -1, up = b < bins - 1 ? vol[b + 1] : -1; if (up >= dn) { b++; acc += vol[b]; } else { a--; acc += vol[a]; } }
   const mean = tot / bins, mid = (k) => lo + (k + 0.5) * step, thin = [];
   for (let k = 1; k < bins - 1; k++) if (vol[k] < 0.3 * mean && k > a && k < b) thin.push(mid(k));
   return { lo, hi, step, bins, vol, del, tot, poc: mid(poc), pocK: poc, vah: lo + (b + 1) * step, val: lo + a * step, thin, delta: sum(del) };
@@ -118,7 +119,7 @@ export function sprofiles(F, B, by = "day", rows = 26) {
     for (let j = g.a; j <= g.b; j++) { for (let i = B.from[j]; i <= B.to[j]; i++) { const a = Math.min(n - 1, Math.max(0, Math.floor((F.l[i] - lo) / step))), z = Math.min(n - 1, Math.max(0, Math.floor((F.h[i] - lo) / step))), w = F.v[i] / (z - a + 1), dw = dl[i] / (z - a + 1); for (let k = a; k <= z; k++) { vol[k] += w; del[k] += dw; if (vol[k] > vol[pk]) pk = k; } }
       dpoc[j] = lo + (pk + 0.5) * step; }
     const tot = sum(vol); if (!(tot > 0)) continue; let poc = 0; const mid = (n - 1) / 2; vol.forEach((x, k) => { if (x > vol[poc] * (1 + 1e-9) || (x >= vol[poc] * (1 - 1e-9) && Math.abs(k - mid) < Math.abs(poc - mid))) poc = k; });      // equal rows: the one nearest the middle of the range
-    let va0 = poc, va1 = poc, acc = vol[poc]; while (acc < 0.7 * tot && (va0 > 0 || va1 < n - 1)) { const dn = va0 > 0 ? vol[va0 - 1] : -1, up = va1 < n - 1 ? vol[va1 + 1] : -1; if (up >= dn) { va1++; acc += vol[va1]; } else { va0--; acc += vol[va0]; } }
+    let va0 = poc, va1 = poc, acc = vol[poc]; while (acc < CFG.va * tot && (va0 > 0 || va1 < n - 1)) { const dn = va0 > 0 ? vol[va0 - 1] : -1, up = va1 < n - 1 ? vol[va1 + 1] : -1; if (up >= dn) { va1++; acc += vol[va1]; } else { va0--; acc += vol[va0]; } }
     const pocP = lo + (poc + 0.5) * step; let ext = N - 1, naked = g.b < N - 1; for (let j = g.b + 1; j < N; j++) if (B.l[j] <= pocP && B.h[j] >= pocP) { ext = j; naked = false; break; }
     const t0 = B.t[g.a], d0 = new Date(t0.slice(0, 10) + "T00:00:00Z"), name = by === "month" ? `${MON3[+t0.slice(5, 7) - 1]} ${t0.slice(0, 4)}` : by === "week" ? `Week of ${+g.k.slice(8)} ${MON3[+g.k.slice(5, 7) - 1]}` : `${DOW3[d0.getUTCDay()]} ${+t0.slice(8, 10)} ${MON3[+t0.slice(5, 7) - 1]}`;
     list.push({ k: g.k, name, a: g.a, b: g.b, lo, n, vol, del, poc, va0, va1, tot, delta: sum(del), max: vol[poc], pocP, vahP: lo + (va1 + 1) * step, valP: lo + va0 * step, hi: h, low: l, naked, ext, open: g.b === N - 1 }); }
@@ -132,7 +133,7 @@ export function clusters(F, B, rows = 9, ratio = 3) {        // the footprint: i
     let poc = 0; const tot = b.map((x, k) => x + s[k]); tot.forEach((x, k) => { if (x > tot[poc]) poc = k; }); const floor = 0.04 * sum(tot), ib = [], is = [];
     for (let k = 0; k < m; k++) { if (k > 0 && b[k] >= ratio * s[k - 1] && b[k] > floor) ib.push(k); if (k < m - 1 && s[k] >= ratio * b[k + 1] && s[k] > floor) is.push(k); }      // diagonal: buyers lifting at a price against sellers hitting one step lower
     const run = (a) => { let best = 0, cur = 0; a.forEach((k, i) => { cur = i && k === a[i - 1] + 1 ? cur + 1 : 1; best = Math.max(best, cur); }); return best; };
-    let va0 = poc, va1 = poc, acc = tot[poc]; const all = sum(tot); while (acc < 0.7 * all && (va0 > 0 || va1 < m - 1)) { const dn = va0 > 0 ? tot[va0 - 1] : -1, up = va1 < m - 1 ? tot[va1 + 1] : -1; if (up >= dn) { va1++; acc += tot[va1]; } else { va0--; acc += tot[va0]; } }
+    let va0 = poc, va1 = poc, acc = tot[poc]; const all = sum(tot); while (acc < CFG.va * all && (va0 > 0 || va1 < m - 1)) { const dn = va0 > 0 ? tot[va0 - 1] : -1, up = va1 < m - 1 ? tot[va1 + 1] : -1; if (up >= dn) { va1++; acc += tot[va1]; } else { va0--; acc += tot[va0]; } }
     const runs = (a) => { const out = []; let st = null; a.forEach((k, i) => { if (i && k === a[i - 1] + 1) return; if (st != null && a[i - 1] - st >= 2) out.push([st, a[i - 1]]); st = k; }); if (st != null && a.length && a[a.length - 1] - st >= 2) out.push([st, a[a.length - 1]]); return out; };      // three or more imbalances on neighbouring prices: a stacked imbalance
     bars.push({ lo, n: m, b, s, poc, ib, is, va0, va1, stackB: run(ib) >= 3, stackS: run(is) >= 3, runB: runs(ib), runS: runs(is), delta: sum(b) - sum(s), vol: all }); }
   return { step, bars, ratio };
@@ -179,7 +180,7 @@ export function optLevels(d) {                               // option walls fro
   if (!d || !d.levels) return null; const L = d.levels, C = d.chain || {}, top = (oi, skip) => (C.strike && oi ? C.strike.map((k, i) => [k, oi[i] || 0]).filter(([k]) => k !== skip).sort((a, b) => b[1] - a[1]).slice(0, 2).map((x) => x[0]) : []);
   return { call_wall: L.call_wall, put_wall: L.put_wall, max_pain: L.max_pain, flip: C.flip, puts: top(C.pe_oi, L.put_wall), calls: top(C.ce_oi, L.call_wall), move5: L.move5, spot: L.spot, exp: L.m_exp, pcr: L.pcr };
 }
-export function events(B, max = 14) {
+export function events(B, max = 14, floor = 0) {            // floor: a bar's usual traded value (rupees) below which nothing is read; quiet shares give noise
   // effort against result, by fixed rules on the display bars. Readings a tape reader would make; none is a tested signal.
   // ABS absorption: at least twice the usual volume, well under the usual range. REJ rejection: a new session extreme on heavy volume that closed back off it.
   // EXH exhaustion: a new session extreme on thin volume. TRAP: a heavy-volume break of the session extreme that the next two bars took back. DIV: a higher high (lower low) the running delta did not confirm.
@@ -187,7 +188,7 @@ export function events(B, max = 14) {
   for (let j = 0; j < n; j++) { cum += B.d[j]; C.push(cum); const d0 = day(B.t[j]); if (d0 !== cur) { cur = d0; dh = -Infinity; dlw = Infinity; hiAt = loAt = null; }
     const nh = B.h[j] > dh && dh > -Infinity, nl = B.l[j] < dlw && dlw < Infinity;
     if (j >= 20) { const mv = med(B.v.slice(j - 20, j)), mr = med(rng.slice(j - 20, j)), v = B.v[j], r = rng[j], up = (B.c[j] - B.l[j]) / (r || 1), w10h = Math.max(...B.h.slice(j - 10, j + 1)), w10l = Math.min(...B.l.slice(j - 10, j + 1)), pos = (B.c[j] - w10l) / (w10h - w10l || 1), x = mv > 0 ? v / mv : 0, f = (p) => p.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      if (mv > 0 && mr > 0) {
+      if (mv > 0 && mr > 0 && mv * B.c[j] >= floor) {
         if (x >= 2 && r <= 0.6 * mr && (pos >= 0.7 || pos <= 0.3)) ev.push({ j, k: "ABS", side: pos >= 0.7 ? "dn" : "up", p: pos >= 0.7 ? B.h[j] : B.l[j], d: `${x.toFixed(1)}× usual volume in ${(r / mr).toFixed(1)}× the usual range, near the ${pos >= 0.7 ? "top" : "bottom"} of the last ten bars: ${pos >= 0.7 ? "buying met resting sellers (absorption at highs)" : "selling met resting buyers (absorption at lows)"}` });
         else if (x >= 1.8 && nl && up >= 0.6) ev.push({ j, k: "REJ", side: "up", p: B.l[j], d: `new session low ${f(B.l[j])} on ${x.toFixed(1)}× usual volume, closed back in the top ${Math.round((1 - up) * 100) || 1}% of the bar: lower prices rejected` });
         else if (x >= 1.8 && nh && up <= 0.4) ev.push({ j, k: "REJ", side: "dn", p: B.h[j], d: `new session high ${f(B.h[j])} on ${x.toFixed(1)}× usual volume, closed back in the bottom ${Math.round(up * 100) || 1}% of the bar: higher prices rejected` });
