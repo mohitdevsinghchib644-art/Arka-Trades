@@ -212,6 +212,11 @@ export async function angelApi(env, ctx, url) {
       if (!q) return json({ q, hits: [] }); const keys = Object.keys(T.s), a = keys.filter((k) => k.startsWith(q)).sort((x, y) => x.length - y.length || (x < y ? -1 : 1)), b = q.length >= 3 ? keys.filter((k) => !k.startsWith(q) && k.includes(q)).sort() : [];
       return json({ q, hits: [...a, ...b].slice(0, 12).map((s) => ({ s, t: (T.t || {})[s] || "" })), n: keys.length });
     }
+    if (op === "scan") {                                    // stage 55: the flow scanner. Up to 12 shares a call: one quote call and their saved delivery and options files
+      const syms = [...new Set((url.searchParams.get("s") || "").toUpperCase().split(",").map((x) => x.trim()).filter((x) => SYM_OK.test(x)))].slice(0, 12); if (!syms.length) return fail(400, "Which shares?");
+      const now = istNow(), today = now.toISOString().slice(0, 10), mins = Math.min(930, Math.max(556, now.getUTCHours() * 60 + now.getUTCMinutes())), Q = await angelQuotes(env, ctx, syms), files = await Promise.all(syms.map((s) => (Q[s] ? flowFiles(env, ctx, s) : null)));
+      return json({ at: now.toISOString().slice(0, 16).replace("T", " "), rows: syms.map((s, i) => (Q[s] ? flowFacts(s, Q[s], files[i].D, files[i].X, mins, today) : { sym: s, miss: true })) });
+    }
     if (op === "candles") {                                 // intraday or daily candles for one share: ?s=SBIN&i=FIVE_MINUTE&days=5
       const sym = (url.searchParams.get("s") || "").toUpperCase().trim(), iv = url.searchParams.get("i") || "FIVE_MINUTE"; if (!SYM_OK.test(sym) || !ANGEL_INT[iv]) return fail(400, "Which share and interval?");
       const T = await angelTokens(env, ctx), tk = T && angelToken(T, sym); if (!tk) return fail(404, "No Angel One token for " + sym + ".");
@@ -846,6 +851,7 @@ export async function cronTick(env, ctx, force) {           // every minute from
     if (k < 6) await run("snap", () => snapStep(env, ctx, k));                                         // a slice of the F&O list in the first six minutes of each quarter hour
     if (k >= 6 || m === 556 || m === 557) await run("journal", () => journalStep(env, ctx));            // 9:16 and 9:17 am, then every other minute: stops and targets are checked about once a minute
   }
+  if (m >= 560 && m <= 925 && (k === 10 || k === 14)) await run("flow", () => flowWatch(env, ctx, today, m));      // stage 55: flow events in the desk's own shares, twice a quarter hour, on minutes with little else to do
   if (m >= 557 && m <= 930 && m % 2 === 1) await run("pf", () => pfWatch(env, ctx, today));                 // stage 49: the desk's own holdings, every other minute: stops, targets and the daily loss limit
   if ((m >= 565 && m <= 568) || (m >= 900 && m <= 903) || (m >= 915 && m <= 918)) await run("remind", () => remindStep(env, ctx, today, m));
   if (m >= 945 && m <= 955 && m % 3 === 0) await run("summary", () => summaryStep(env, ctx, today));
@@ -878,6 +884,48 @@ export async function pfWatch(env, ctx, today) {
   const n = list.length ? await pushAlerts(env, null, list) : 0;
   return { held: syms.length, priced, day: Math.round(day), alerts: n };
 }
+// ── Stage 55: flow events in the desk's own shares (holdings and watchlists). One quote call for all of them, plus the saved delivery and options files for six
+// shares a pass (so every share is looked at about every half hour). Facts and flags only: none of these is a tested signal. Alerts are kind "pf": the desk's own, never shown to members. ──
+const f2 = (v) => Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export function flowFacts(sym, q, D, X, mins, today) {       // q: Angel One's FULL quote; D: the delivery file {d,c,v,q} or null; X: {call_wall, put_wall} or null
+  const n = (v) => (Number(v) > 0 ? Number(v) : 0), ltp = n(q.ltp), pc = n(q.close), hi = n(q.high), lo = n(q.low), tb = n(q.totBuyQuan), ts = n(q.totSellQuan);
+  const F = { sym, ltp, chg: pc ? (ltp / pc - 1) * 100 : null, vwap: n(q.avgPrice) || null, vol: n(q.tradeVolume), pos: hi > lo ? (ltp - lo) / (hi - lo) : null, imb: tb + ts > 0 ? ((tb - ts) / (tb + ts)) * 100 : null,
+    hi52: n(q["52WeekHigh"]) || null, lo52: n(q["52WeekLow"]) || null, ucl: n(q.upperCircuit) || null, lcl: n(q.lowerCircuit) || null, volX: null, pace: null, dlv: null, dlvX: null, dlvDay: null, flags: [] };
+  F.vsVwap = F.vwap ? (ltp / F.vwap - 1) * 100 : null; if (!(ltp > 0)) return F;
+  const flag = (k, t, alert = true) => F.flags.push({ k, t, alert });
+  if (D && Array.isArray(D.d) && D.d.length >= 6) { const end = D.d[D.d.length - 1] === today ? D.d.length - 1 : D.d.length, last = end - 1, mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
+    const av = mean(D.v.slice(Math.max(0, end - 20), end).filter((x) => x > 0)), pct = (i) => (D.v[i] > 0 ? (D.q[i] / D.v[i]) * 100 : null), prev = []; for (let i = Math.max(0, last - 20); i < last; i++) if (pct(i) != null) prev.push(pct(i));
+    if (av > 0) { F.volX = F.vol / av; F.pace = F.volX / Math.min(1, Math.max(0.04, (mins - 555) / 375)); }
+    const u = mean(prev), p = pct(last); if (p != null) { F.dlv = p; F.dlvDay = D.d[last]; if (u > 0) F.dlvX = p / u; }
+    if (F.volX != null && (F.volX >= 2 || (mins <= 690 && F.volX >= 1))) flag("vol", `${F.volX.toFixed(1)}× a usual full day's volume${mins <= 690 ? " before 11:30" : ""}`);
+    else if (F.pace != null && F.pace >= 2 && mins >= 600) flag("pace", `volume is running at ${F.pace.toFixed(1)}× the usual pace`, false);
+    if (F.dlvX != null && F.dlvX >= 1.4 && av > 0 && D.v[last] >= 0.8 * av) flag("dlv", `${Math.round(p)}% of the volume on ${F.dlvDay.slice(8)}/${F.dlvDay.slice(5, 7)} was taken for delivery, ${F.dlvX.toFixed(1)}× usual`); }
+  if (F.hi52 && hi >= F.hi52 * 0.9995 && ltp >= F.hi52 * 0.995) flag("hi52", `at a 52-week high (${f2(F.hi52)})`);
+  if (F.lo52 && lo > 0 && lo <= F.lo52 * 1.0005 && ltp <= F.lo52 * 1.005) flag("lo52", `at a 52-week low (${f2(F.lo52)})`);
+  if (F.ucl && (F.ucl - ltp) / ltp <= 0.015) flag("ucl", `within 1.5% of the upper circuit ${f2(F.ucl)}`);
+  if (F.lcl && (ltp - F.lcl) / ltp <= 0.015) flag("lcl", `within 1.5% of the lower circuit ${f2(F.lcl)}`);
+  if (X) { F.cw = n(X.call_wall) || null; F.pw = n(X.put_wall) || null; if (F.cw && Math.abs(ltp / F.cw - 1) <= 0.004) flag("cw", `at the call wall ${f2(F.cw)} (most call open interest)`); if (F.pw && Math.abs(ltp / F.pw - 1) <= 0.004) flag("pw", `at the put wall ${f2(F.pw)} (most put open interest)`); }
+  return F;
+}
+const FLOW_T = { vol: "unusual volume", dlv: "heavy delivery", hi52: "52-week high", lo52: "52-week low", ucl: "near upper circuit", lcl: "near lower circuit", cw: "at the call wall", pw: "at the put wall" };
+async function flowFiles(env, ctx, sym) {                    // the two saved files a share may have: delivery (every NSE share) and the options map (F&O names)
+  const s = sym.replace(/&/g, "%26"), [d, o] = await Promise.all([repoFile(env, ctx, `dlv/${s}.json`, 3600, "market-data").catch(() => null), repoFile(env, ctx, `arka_data/fno/om/${s}.json`, 3600).catch(() => null)]);
+  let D = null, X = null; try { D = d ? JSON.parse(d) : null; } catch { D = null; } try { const j = o ? JSON.parse(o) : null; X = j && j.levels ? { call_wall: j.levels.call_wall, put_wall: j.levels.put_wall } : null; } catch { X = null; }
+  return { D, X };
+}
+export async function flowWatch(env, ctx, today, m) {
+  const S = await getSettings(env); if (S.tg && S.tg.flow === false) return { off: true };
+  const [lots, sells, w1, w2] = await Promise.all([optional(env, "portfolio?select=symbol,quantity"), optional(env, "portfolio_sells?select=symbol,quantity"), optional(env, "admin_watchlist?select=symbol"), optional(env, "watchlist?select=symbol")]);
+  const qty = {}; for (const r of lots.rows) { const s = cleanSym(r.symbol); if (s) qty[s] = (qty[s] || 0) + (Number(r.quantity) || 0); } for (const r of sells.rows) { const s = cleanSym(r.symbol); if (s && qty[s] != null) qty[s] -= Number(r.quantity) || 0; }
+  const syms = [...new Set([...Object.keys(qty).filter((s) => qty[s] > 1e-9), ...w1.rows.map((r) => cleanSym(r.symbol)), ...w2.rows.map((r) => cleanSym(r.symbol))].filter(Boolean))].slice(0, 50); if (!syms.length) return { watched: 0 };
+  const Q = await angelQuotes(env, ctx, syms), start = (Math.floor(m / 5) * 6) % syms.length, deep = new Set(); for (let i = 0; i < Math.min(6, syms.length); i++) deep.add(syms[(start + i) % syms.length]);
+  const list = [];
+  for (const s of syms) { const q = Q[s]; if (!q || !(q.ltp > 0)) continue; const f = deep.has(s) ? await flowFiles(env, ctx, s) : { D: null, X: null }, F = flowFacts(s, q, f.D, f.X, m, today);
+    for (const g of F.flags) if (g.alert) list.push({ key: `${g.k === "dlv" ? F.dlvDay : today}|flow|${g.k}|${s}`, day: today, kind: "pf", level: "info", pub: "", title: `FLOW · ${s} ${FLOW_T[g.k]}`,
+      body: `${g.t[0].toUpperCase() + g.t.slice(1)}.\nLast ${f2(F.ltp)}${F.chg != null ? ` (${F.chg >= 0 ? "+" : ""}${F.chg.toFixed(2)}%)` : ""}${F.vsVwap != null ? `, ${F.vsVwap >= 0 ? "above" : "below"} the day's VWAP ${f2(F.vwap)}` : ""}.\nA fact about today's trading, not a signal. Open Order flow to read it.` }); }
+  const n = list.length ? await pushAlerts(env, null, list.slice(0, 8)) : 0;      // at most eight a pass; anything left is found again on the next pass
+  return { watched: syms.length, priced: Object.keys(Q).length, deep: deep.size, found: list.length, alerts: n };
+}
 // ── Stage 37: exact stops and targets, alerts on the website and Telegram, sizing, and the 60-session check ──
 // Alerts are kept in the table arka_alerts (supabase_arka_alerts.sql) and also sent to Telegram when the Cloudflare secrets TELEGRAM_BOT_TOKEN and
 // TELEGRAM_CHAT_ID are set. Book sizes and margins are in arka_settings: only the admin reads or changes them. Nothing here can place an order.
@@ -892,7 +940,7 @@ export const lv = (e, atr, sg, sk, tk) => ({ stop: toTick(e - sg * sk * atr, sg 
 
 // settings (admin only): what each book is worth, the cash in the broker account (typed by hand: nothing here reads the account), margins and Telegram switches
 export const SET_DEF = { day_size: 0, long_size: 0, short_size: 0, funds: 0, mis_margin: 20, fut_margin: 20, slip: 0.1, max_loss: 0, day_loss: 0, week_loss: 0,
-  books: { day: true, long: true, short: true }, tg: { plan: true, levels: true, hits: true, reminders: true, summary: true, health: true } };
+  books: { day: true, long: true, short: true }, tg: { plan: true, levels: true, hits: true, reminders: true, summary: true, health: true, flow: true } };
 const setMerge = (d) => ({ ...SET_DEF, ...(d || {}), books: { ...SET_DEF.books, ...((d && d.books) || {}) }, tg: { ...SET_DEF.tg, ...((d && d.tg) || {}) } });
 async function getSettings(env) { try { const r = await sb(env, "arka_settings?id=eq.1&select=data"); return setMerge(r && r[0] && r[0].data); } catch { return { ...setMerge(null), missing: true }; } }
 export function cleanSettings(b) {
