@@ -15,7 +15,7 @@ import * as AA from "./arkaai.js";
 import * as BR from "./brief.js";
 import * as AC from "./account.js";
 import * as AL from "./alerts.js";
-import { chartMove } from "./charts.js";
+import * as OF from "./oflow.js";
 const CLASSIC = "https://arka-trades-1.streamlit.app";       // the Streamlit app, for sections that have not moved yet
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -43,13 +43,14 @@ const TABS = [["home", "Home", '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21
   ["arka", "Arka AI", '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>', false],
   ["flow", "Money flow", '<path d="M4 17c3-6 5 2 8-4s5-1 8-6"/><path d="M4 21h16"/>', false],
   ["news", "News", '<path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2"/><path d="M8 9h5M8 13h5"/>', false],
+  ["oflow", "Order flow", '<path d="M4 20V10M9 20V4M14 20v-7M19 20V8"/><path d="M3 14c4-1 6-6 9-6s4 4 9 2"/>', false],
   ["regime", "Regime", '<path d="M3 20h18"/><path d="M6 16l4-5 3 3 5-7"/><circle cx="18" cy="7" r="1.6"/>', false],
   ["brief", "Daily brief", '<path d="M5 3h11l3 3v15H5z"/><path d="M8 9h8M8 13h8M8 17h5"/>', false],
   ["account", "Account", '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>', false],
   ["more", "More", '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>', true]];
 const MORE = [];                                            // every section has moved over
 // stage 40: the desktop side bar in four groups. The phone's bottom bar keeps its own order (set in the stylesheet).
-const NAVG = [["", ["home"]], ["Trade", ["signals", "portfolio", "watchlist"]], ["Markets", ["regime", "flow", "news", "brief"]], ["Research", ["research", "screener", "backtest", "arka"]], ["", ["more", "account"]]];
+const NAVG = [["", ["home"]], ["Trade", ["signals", "portfolio", "watchlist"]], ["Markets", ["oflow", "regime", "flow", "news", "brief"]], ["Research", ["research", "screener", "backtest", "arka"]], ["", ["more", "account"]]];
 
 const S = { me: null, tab: "home", q: {}, at: {}, wl: { rows: [], list: "Main", loaded: false, err: "", ...WL.wlDefaults() }, sig: null, sigErr: "", fd: DK.deskDefaults(), md: MD.modelDefaults(), sigTab: "Leaders", mkTab: "India", sort: "order",
             pf: PFV.pfDefaults(), rg: RG.rgDefaults(), qv: 0, hm: HM.homeDefaults(), mf: MF.flowDefaults(), nw: NW.newsDefaults(), sk: SK.stockDefaults(), sc: SC.scanDefaults(), bx: BX.bxDefaults(), aa: AA.aaDefaults(), br: BR.briefDefaults(), deals: null,
@@ -188,7 +189,7 @@ function more() {
     <div class="links">${MORE.map(([t, d]) => `<a class="link" href="${CLASSIC}" target="_blank" rel="noopener"><b>${t}</b><small>${d}</small></a>`).join("")}</div>` : ""}
     <h2>Account <a href="#/account">Open</a></h2><div class="card pad"><div style="margin-bottom:12px">Signed in as <b>${esc(AC.displayName())}</b> <span class="chip">${esc(S.me.role)}</span></div><button class="btn" data-act="logout">Sign out</button></div></div>`;
 }
-const PAGES = { home: HM.page, watchlist: WL.page, portfolio: PFV.page, regime: RG.page, flow: MF.page, news: NW.page, s: SK.page, research: SK.landing, signals: DK.page, screener: SC.page, backtest: BX.page, arka: AA.page, brief: BR.page, account: AC.page, more };
+const PAGES = { oflow: OF.page, home: HM.page, watchlist: WL.page, portfolio: PFV.page, regime: RG.page, flow: MF.page, news: NW.page, s: SK.page, research: SK.landing, signals: DK.page, screener: SC.page, backtest: BX.page, arka: AA.page, brief: BR.page, account: AC.page, more };
 
 // ── painting ──
 function renderShell() {
@@ -201,17 +202,17 @@ function renderShell() {
     <div id="msearch"></div><main id="main"></main>
     <nav class="nav"><a class="brand only-d" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
       ${NAVG.map(([g, keys]) => (g ? `<div class="navg">${g}</div>` : "") + keys.filter((k) => k !== "portfolio" || isAdmin()).map((k) => { const [, n, d, mob] = TABS.find((t) => t[0] === k); return `<a href="#/${k}" data-tab="${k}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`; }).join("")).join("")}
-      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 49</div></nav></div>`;
+      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 51</div></nav></div>`;
 }
 function paint() {
   const main = $("#main"); if (!main || !S.me) return;
   const phoneTab = TABS.some(([k, , , mob]) => k === S.tab && mob) ? S.tab : "more";      // the brief lights up More on a phone
   document.querySelectorAll(".nav a[data-tab]").forEach((a) => { a.classList.toggle("on", a.dataset.tab === (S.tab === "s" ? "research" : S.tab)); a.classList.toggle("onm", a.dataset.tab === phoneTab); });
-  const withRail = !["home", "watchlist", "more", "brief", "portfolio", "regime", "flow", "news", "s", "research", "signals", "screener", "backtest", "arka", "account"].includes(S.tab);
+  const withRail = !["home", "watchlist", "more", "brief", "portfolio", "oflow", "regime", "flow", "news", "s", "research", "signals", "screener", "backtest", "arka", "account"].includes(S.tab);
   const ae = document.activeElement;                       // typing in a Portfolio box: leave the page alone so the cursor stays put
   if (ae && main.contains(ae) && ((ae.dataset.pf && ae.tagName === "INPUT") || (ae.dataset.fd && ae.tagName === "INPUT") || (ae.dataset.md && ae.tagName === "INPUT" && ae.type !== "checkbox") || (ae.form && ae.form.dataset && ae.form.dataset.mdfill) || (ae.dataset.sc && /INPUT|TEXTAREA/.test(ae.tagName)) || (ae.dataset.bx && /INPUT|TEXTAREA/.test(ae.tagName)) || (ae.dataset.aa && /INPUT|TEXTAREA/.test(ae.tagName)) || (S.tab === "account" && /INPUT|TEXTAREA/.test(ae.tagName)) || (S.tab === "portfolio" && /INPUT|TEXTAREA/.test(ae.tagName) && ae.closest("form"))) && !/range|checkbox|file/.test(ae.type)) { if (S.sheet && !typingInSheet()) paintSheet(); return; }
   const keep = ae && main.contains(ae) && ae.dataset && (ae.dataset.nw || ae.dataset.rs === "find" || ae.dataset.wl === "q") ? [ae.dataset.nw ? "nw" : ae.dataset.wl ? "wl" : "rs", ae.dataset.nw || ae.dataset.wl || ae.dataset.rs, ae.selectionStart, ae.selectionEnd] : null;
-  main.className = withRail ? "rail" : ["home", "portfolio", "regime", "flow", "news", "s", "signals", "screener", "backtest", "arka"].includes(S.tab) ? "wide" : "";
+  main.className = withRail ? "rail" : ["home", "portfolio", "oflow", "regime", "flow", "news", "s", "signals", "screener", "backtest", "arka"].includes(S.tab) ? "wide" : "";
   const y = window.scrollY;
   const newsSide = (S.tab === "home" || S.tab === "s" || S.tab === "watchlist") && innerWidth >= 1280, showNews = newsSide && railPref();
   if (newsSide) {                                         // Home and the stock page on a wide screen: the news panel on the right (Streamlit's news rail)
@@ -371,6 +372,7 @@ document.addEventListener("submit", async (e) => {
   if (id === "wladd") { e.preventDefault(); const t = f.querySelector("[name=text]").value; f.querySelector("[name=text]").value = ""; document.activeElement && document.activeElement.blur(); return WL.addText(t); }
   if (id === "wlren") { e.preventDefault(); return WL.rename(f); }
   if (id === "pftax") { e.preventDefault(); document.activeElement && document.activeElement.blur(); return PFV.saveTax(f); }
+  if (id === "offind") { e.preventDefault(); document.activeElement && document.activeElement.blur(); return OF.submit(f); }
   if (id === "pflimits") { e.preventDefault(); document.activeElement && document.activeElement.blur(); S.pf.limOpen = true; return PFV.saveLimits(f); }
   if (id === "pfacct") { e.preventDefault(); document.activeElement && document.activeElement.blur(); return PFV.saveAccount(f); }
   if (["buy", "sell", "plan", "wmeta", "move"].includes(id)) {
@@ -424,10 +426,8 @@ function pfInput(el, ev) {                                // a control on the Po
 let nwTimer = 0;
 document.addEventListener("input", (e) => { if (e.target.id === "q" || e.target.id === "mq") onSearch(e.target.value); else if (e.target.dataset.pf) pfInput(e.target, "input"); else if (e.target.dataset.wl) WL.input(e.target, "input"); else if (e.target.dataset.sc) SC.input(e.target, "input"); else if (e.target.dataset.bx) BX.input(e.target, "input"); else if (e.target.dataset.aa) AA.input(e.target, "input"); else if (e.target.dataset.ac) AC.input(e.target, "input"); else if (e.target.dataset.rs) SK.input(e.target, "input");
   else if (e.target.dataset.nw) { S.nw[e.target.dataset.nw] = e.target.value; clearTimeout(nwTimer); nwTimer = setTimeout(paint, 180); } });
-document.addEventListener("change", (e) => { if (e.target.dataset.md) return MD.input(e.target, "change"); if (e.target.dataset.sc) return SC.input(e.target, "change"); if (e.target.dataset.bx) return BX.input(e.target, "change"); if (e.target.dataset.aa) return AA.input(e.target, "change"); if (e.target.dataset.ac) return AC.input(e.target, "change"); if (e.target.dataset.rs) return SK.input(e.target, "change"); if (e.target.dataset.wl) return WL.input(e.target, "change"); if (e.target.dataset.fd) return DK.input(e.target, "change"); if (e.target.dataset.mf === "pick") { S.mf.pick = e.target.value; paint(); return; } if (e.target.dataset.act === "sort") { S.sort = e.target.value; paint(); } else if (e.target.dataset.pf) pfInput(e.target, "change"); });
-document.addEventListener("pointermove", chartMove, { passive: true });
+document.addEventListener("change", (e) => { if (e.target.dataset.of) return OF.input(e.target); if (e.target.dataset.md) return MD.input(e.target, "change"); if (e.target.dataset.sc) return SC.input(e.target, "change"); if (e.target.dataset.bx) return BX.input(e.target, "change"); if (e.target.dataset.aa) return AA.input(e.target, "change"); if (e.target.dataset.ac) return AC.input(e.target, "change"); if (e.target.dataset.rs) return SK.input(e.target, "change"); if (e.target.dataset.wl) return WL.input(e.target, "change"); if (e.target.dataset.fd) return DK.input(e.target, "change"); if (e.target.dataset.mf === "pick") { S.mf.pick = e.target.value; paint(); return; } if (e.target.dataset.act === "sort") { S.sort = e.target.value; paint(); } else if (e.target.dataset.pf) pfInput(e.target, "change"); });
 document.addEventListener("mouseover", (e) => { if (S.tab === "screener") SC.hover(e); }, { passive: true });
-document.addEventListener("pointerdown", chartMove, { passive: true });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (S.sheet) closeSheet(); else endSearch(); }
   if (e.key === "Enter" && e.target.dataset && /^k\.t(Sym|Date)$/.test(e.target.dataset.sc || "")) { e.preventDefault(); return SC.act("sctest", e.target); }
   if (e.key === "Enter" && e.target.dataset && e.target.dataset.bx === "q") { e.preventDefault(); return BX.enter(e.target); }
@@ -437,6 +437,7 @@ document.addEventListener("click", async (e) => {
   const a = e.target.closest("[data-act]"), act = a && a.dataset.act;
   if (act) {
     if (act && act.startsWith("al")) { e.preventDefault(); AL.act(act, a); return; }       // the bell, the pop-ups and the test alert
+    if (act && act.startsWith("of") && S.tab === "oflow") { e.preventDefault(); return OF.act(act, a); }      // stage 50: the Order flow page
     if (act && act.startsWith("wl")) { e.preventDefault(); e.stopPropagation(); return WL.act(act, a); }
     if (act === "remove") { e.preventDefault(); e.stopPropagation(); if (S.tab === "watchlist" && S.wl.list !== "Arka desk") { closeSheet(); return WL.remove([a.dataset.s], true); } await removeStock(a.dataset.s); if (S.sheet) paintSheet(); return; }
     if (act === "add") { await addStock(a.dataset.s); if (S.sheet) paintSheet(); return; }

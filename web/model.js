@@ -2,6 +2,7 @@
 // written each evening by arka_model.py (GitHub Actions). Nothing is computed here except quantities from the capital you type.
 import { S, api, paint, esc, num, nice, toast } from "./app.js";
 import { lineChart, legend } from "./charts.js";
+import { hd } from "./hdchart.js";
 import { isTradingDay } from "./home.js";               // weekends and NSE holidays
 
 export const TABS = ["Plan", "Live", "Tonight", "Day book", "Journal", "Edge", "Track record", "Validation", "Charts", "Method", "Lab", "Market"];
@@ -315,18 +316,13 @@ function tonight(d) {
     + (M.list === "Stay away" ? `<div class="note">In the unseen period the 20 lowest-ranked stocks returned ${sg(U.avoid.mean, 2)} a long trade (all stocks: ${sg(U.all.mean, 2)}).</div>` : "");
 }
 
-function candles(c, lines = []) {                           // candles with the model book's buys (▲) and sells (▼)
-  const n = c.d.length, W = 960, H = 380, L = 8, Rm = 58, T = 14, B = 26, lo = Math.min(...c.l, ...lines.map((x) => x[0]).filter(ok)), hi = Math.max(...c.h, ...lines.map((x) => x[0]).filter(ok)), pad = (hi - lo) * 0.06 || 1;
-  const Y = (v) => T + (1 - (v - (lo - pad)) / (hi - lo + 2 * pad)) * (H - T - B), st = (W - L - Rm) / n, X = (i) => L + (i + 0.5) * st, bw = Math.max(1.5, st * 0.62), ix = Object.fromEntries(c.d.map((d, i) => [d, i]));
-  let out = "";
-  for (let k = 0; k <= 4; k++) { const v = lo - pad + ((hi - lo + 2 * pad) * k) / 4; out += `<line x1="${L}" x2="${W - Rm}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="#1F2633"/><text x="${W - Rm + 6}" y="${(Y(v) + 4).toFixed(1)}" fill="${T3}" font-size="11">${px(v)}</text>`; }
-  for (let i = 0; i < n; i += Math.ceil(n / 6)) out += `<text x="${X(i).toFixed(1)}" y="${H - 8}" fill="${T3}" font-size="11" text-anchor="middle">${esc(nice(c.d[i]).replace(/ \d{4}$/, ""))}</text>`;
-  for (let i = 0; i < n; i++) { const up = c.c[i] >= c.o[i], k = up ? GREEN : RED, y1 = Y(Math.max(c.o[i], c.c[i])), y2 = Y(Math.min(c.o[i], c.c[i]));
-    out += `<line x1="${X(i).toFixed(1)}" x2="${X(i).toFixed(1)}" y1="${Y(c.h[i]).toFixed(1)}" y2="${Y(c.l[i]).toFixed(1)}" stroke="${k}"/><rect x="${(X(i) - bw / 2).toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, y2 - y1).toFixed(1)}" fill="${k}"/>`; }
-  for (const [v, t, k] of lines) if (ok(v)) out += `<line x1="${L}" x2="${W - Rm}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${k}" stroke-dasharray="5 4"/><text x="${L + 4}" y="${(Y(v) - 5).toFixed(1)}" fill="${k}" font-size="11">${t} ${px(v)}</text>`;
-  for (const m of c.m || []) { const i = ix[m.d]; if (i == null || !ok(m.p)) continue; const x = X(i), open = m.k === "b" || m.k === "ss", buy = m.k === "b" || m.k === "sc", y = buy ? Y(c.l[i]) + 16 : Y(c.h[i]) - 16, k = m.k === "b" ? BLUE : m.k === "ss" ? PURPLE : m.r > 0 ? GREEN : RED;
-    out += `<path d="${buy ? `M${x} ${y - 10}l7 11h-14z` : `M${x} ${y + 10}l7 -11h-14z`}" fill="${k}" stroke="#0F131A"/><text x="${x.toFixed(1)}" y="${(buy ? y + 13 : y - 6).toFixed(1)}" fill="${k}" font-size="10.5" font-weight="600" text-anchor="middle">${open ? (m.k === "b" ? "B" : "S") : sg(m.r, 1)}</text>`; }
-  return `<div class="md-ch"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Price chart with the model's trades">${out}</svg></div>`;
+function candles(sym, c, lines = []) {                      // daily candles with the model book's buys (▲) and sells (▼), on the HD chart engine
+  const ix = Object.fromEntries(c.d.map((d, i) => [d, i])), marks = [], why = { stop: "stop hit", target: "target hit", rank: "rank fell out of the top", time: "time" };
+  for (const m of c.m || []) { const i = ix[m.d]; if (i == null || !ok(m.p)) continue; const open = m.k === "b" || m.k === "ss", buy = m.k === "b" || m.k === "sc", k = m.k === "b" ? BLUE : m.k === "ss" ? PURPLE : m.r > 0 ? GREEN : RED;
+    marks.push({ i, shape: buy ? "up" : "dn", pos: buy ? "below" : "above", c: k, text: open ? (m.k === "b" ? "B" : "S") : sg(m.r, 1),
+      tip: `${m.k === "b" ? "Model bought" : m.k === "ss" ? "Model sold short" : m.k === "s" ? "Long closed" : "Short bought back"} at ${px(m.p)}${open ? "" : ` · ${sg(m.r, 2)} after costs${why[m.why] ? " · " + why[m.why] : ""}`}` }); }
+  return `<div class="card hdc-card md-hd">${hd("md:" + sym, { kind: "md", title: sym, sub: "1D", label: `${sym} daily price with the model's trades`, t: c.d, candles: { o: c.o, h: c.h, l: c.l, c: c.c }, marks, levels: lines.filter((x) => ok(x[0])).map(([p, n, k]) => ({ p, n, c: k, dash: true, fit: true })),
+    view: innerWidth < 700 ? 75 : 150, h: 470, hm: 340, hint: typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? "Each arrow is a model trade. Tap a bar to read it." : "Each arrow is a trade a model book took. Point at a bar to read it." })}</div>`;
 }
 function charts(d) {
   const M = S.md, C = M.C, L = d.books.long, Sh = d.books.short;
@@ -340,7 +336,7 @@ function charts(d) {
   const tag = (s) => (L.picks.includes(s) ? " · buy" : Sh.picks.includes(s) ? " · short" : L.positions.some((x) => x.sym === s) ? " · long open" : Sh.positions.some((x) => x.sym === s) ? " · short open" : "");
   return `<div class="card pad md-pick"><label class="f"><span>Stock</span><select data-md="sym">${syms.map((s) => `<option value="${esc(s)}"${s === sym ? " selected" : ""}>${esc(s)}${tag(s)}</option>`).join("")}</select></label>
       <div class="md-two"><div><small>Model trades on this chart</small><b>${tr.length}</b></div><div><small>Won</small><b>${tr.length ? wins + " of " + tr.length : "—"}</b></div><div><small>Tonight</small><b>${dec ? dec[0] + dec.slice(1).toLowerCase() : "Wait"}</b></div><div><small>Win chance</small><b>${r && ok(r.prob) ? num(r.prob, 0) + "%" : "—"}</b></div></div></div>`
-    + candles(c, lines) + legend([["Bought (swing longs)", BLUE], ["Sold short (swing shorts)", PURPLE], ["Closed at a gain", GREEN], ["Closed at a loss", RED]])
+    + candles(sym, c, lines) + legend([["Bought (swing longs)", BLUE], ["Sold short (swing shorts)", PURPLE], ["Closed at a gain", GREEN], ["Closed at a loss", RED]])
     + `<div class="note">Every arrow is a trade a model book took in the walk-forward test or since: the model that chose it had been trained only on earlier days. The number is the result after costs.${kp ? ` <b>No target line:</b> this long is sold at the next open once the model no longer ranks it in its top ${kp.keep_rank}, or after ${kp.max_hold} sessions.` : ""} ${symB(sym)} opens the stock page.</div>`
     + (tr.length ? tbl([["Closed"], ["Book"], ["Result", 1], ["Exit"]], tr.slice().reverse().map((m) => `<tr><td>${nice(m.d)}</td><td>${m.k === "s" ? "Long" : "Short"}</td><td class="r ${col(m.r)}">${sg(m.r, 2)}</td><td>${m.why === "stop" ? "Stop hit" : m.why === "target" ? "Target hit" : m.why === "rank" ? "Rank fell out of the top" : "Time"}</td></tr>`)) : "");
 }
@@ -451,18 +447,10 @@ function liveTrades(d) {                                    // today's state of 
         pnl: sold && liveDay && q && q.open > 0 ? sgn * (q.open / p.entry - 1) * 100 : sh ? sgn * (p.stop / p.entry - 1) * 100 : th ? sgn * (p.target / p.entry - 1) * 100 : sgn * (px0 / p.entry - 1) * 100, sc: sold ? "a" : sh ? "r" : th ? "g" : "" }); } }
   return out;
 }
-function ichart(c, lines) {                                 // five-minute candles with volume, sized for the side panel and a phone; a dotted line where the day changes
-  const n0 = c.c.length, a = Math.max(0, n0 - 78), o = c.o.slice(a), hh = c.h.slice(a), ll = c.l.slice(a), cc = c.c.slice(a), vv = c.v.slice(a), tt = c.t.slice(a), n = cc.length, W = 430, H = 300, L = 4, Rm = 50, T = 12, PB = 214, VT = 226, VB = 272;
-  const lv = lines.map((x) => x[0]).filter(ok).filter((v) => v < Math.max(...hh) * 1.04 && v > Math.min(...ll) * 0.96), lo = Math.min(...ll, ...lv), hi = Math.max(...hh, ...lv), pad = (hi - lo) * 0.07 || 1, Y = (v) => T + (1 - (v - (lo - pad)) / (hi - lo + 2 * pad)) * (PB - T), st = (W - L - Rm) / n, X = (i) => L + (i + 0.5) * st, bw = Math.max(1.4, st * 0.64), vm = Math.max(...vv, 1);
-  let out = "";
-  for (let k = 0; k <= 3; k++) { const v = lo - pad + ((hi - lo + 2 * pad) * k) / 3; out += `<line x1="${L}" x2="${W - Rm}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="#1F2633"/><text x="${W - Rm + 5}" y="${(Y(v) + 4).toFixed(1)}" fill="${T3}" font-size="11">${px(v)}</text>`; }
-  for (let i = 0; i < n; i++) { const day = String(tt[i]).slice(0, 10), tm = String(tt[i]).slice(11, 16);
-    if (i && day !== String(tt[i - 1]).slice(0, 10)) out += `<line x1="${(X(i) - st / 2).toFixed(1)}" x2="${(X(i) - st / 2).toFixed(1)}" y1="${T}" y2="${VB}" stroke="#3A4456" stroke-dasharray="3 4"/><text x="${(X(i) - st / 2 + 4).toFixed(1)}" y="${T + 9}" fill="${T3}" font-size="10.5">${esc(nice(day).replace(/ \d{4}$/, ""))}</text>`;
-    if (i % Math.ceil(n / 5) === Math.floor(n / 10)) out += `<text x="${X(i).toFixed(1)}" y="${H - 8}" fill="${T3}" font-size="11" text-anchor="middle">${esc(tm)}</text>`;
-    const up = cc[i] >= o[i], col2 = up ? GREEN : RED, y1 = Y(Math.max(o[i], cc[i])), y2 = Y(Math.min(o[i], cc[i])), vh = (vv[i] / vm) * (VB - VT);
-    out += `<line x1="${X(i).toFixed(1)}" x2="${X(i).toFixed(1)}" y1="${Y(hh[i]).toFixed(1)}" y2="${Y(ll[i]).toFixed(1)}" stroke="${col2}"/><rect x="${(X(i) - bw / 2).toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, y2 - y1).toFixed(1)}" fill="${col2}"/><rect x="${(X(i) - bw / 2).toFixed(1)}" y="${(VB - vh).toFixed(1)}" width="${bw.toFixed(1)}" height="${vh.toFixed(1)}" fill="${col2}" opacity=".45"/>`; }
-  for (const [v, t, k] of lines) if (ok(v) && lv.includes(v)) out += `<line x1="${L}" x2="${W - Rm}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${k}" stroke-dasharray="5 4" opacity=".9"/><text x="${L + 3}" y="${(Y(v) - 4).toFixed(1)}" fill="${k}" font-size="10.5">${t}</text>`;
-  return `<div class="md-ch"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Five-minute chart">${out}</svg></div>`;
+function ichart(sym, c, lines) {                            // five-minute candles with volume for the side panel; the levels near the price stay in view
+  const n = c.c.length, a = Math.max(0, n - 78), hi = Math.max(...c.h.slice(a)), lo = Math.min(...c.l.slice(a));
+  return `<div class="md-ch hd">${hd("mdi:" + sym, { kind: "mdi", sub: "5m", label: `${sym} five-minute chart`, t: c.t, mode: "intra", candles: { o: c.o, h: c.h, l: c.l, c: c.c }, vol: c.v, view: innerWidth < 700 ? 60 : 78, h: 320, hm: 290,
+    levels: lines.filter((x) => ok(x[0])).map(([p, t, k]) => ({ p, n: t, c: k, dash: true, fit: p < hi * 1.04 && p > lo * 0.96 })) })}</div>`;
 }
 const SORTS = [["move", "Biggest move"], ["vol", "Volume"], ["queue", "Buy queue"], ["rl", "Long rank"], ["rs", "Short rank"]];
 function bar(t) {                                           // where the price sits between the stop and the target; the tick is the entry
@@ -518,7 +506,7 @@ function live(d) {
   const lines = [...(t ? [[t.stop, "Stop", RED], ...(t.tgt == null ? [] : [[t.tgt, "Target", GREEN]]), [t.entry, "Entry", T2]] : []), ...(u ? [[u.pdh, "Yesterday's high", "#717B8E"], [u.pdl, "Yesterday's low", "#717B8E"]] : [])];
   const kv = (l, v, c = "") => `<div><small>${l}</small><b class="${c}">${v}</b></div>`;
   const detail = !sel ? "" : `<div class="md-det" id="md-det"><div class="md-dh"><div><b>${esc(sel)}</b><small>${esc((u && u.sec) || "")}</small>${t ? `<span class="chip ${t.type === "intra" ? "b" : t.sgn > 0 ? "g" : "r"} md-wt">${esc(t.what)}</span>` : ""}</div><div class="r"><b>${q ? px(q.price) : "—"}</b><small class="${col(q && q.pct)}">${q ? sg(q.pct, 2) : ""}</small></div></div>
-      ${ic.data ? ichart(ic.data, lines) : `<div class="md-nc">${ic.err ? `The five-minute chart could not be read: ${esc(ic.err)}` : "Loading the five-minute chart…"}</div>`}
+      ${ic.data ? ichart(sel, ic.data, lines) : `<div class="md-nc">${ic.err ? `The five-minute chart could not be read: ${esc(ic.err)}` : "Loading the five-minute chart…"}</div>`}
       ${t ? `<div class="md-tl"><div><small>Stop${t.entry ? "" : ", about"}</small><b class="dn">${px(t.stop)}</b></div>${bar(t)}<div class="r"><small>${t.tgt != null ? `Target${t.entry ? "" : ", about"}` : t.day ? (t.sgn > 0 ? "Sell" : "Buy back") : "Kept while"}</small><b class="up">${t.tgt != null ? px(t.tgt) : t.day ? "by 3:05 pm" : `top ${KEEP(d) ? KEEP(d).keep_rank : "—"}`}</b></div></div><div class="md-tn">${t.type === "intra" ? (t.sgn > 0 ? `Bought at the open, ${px(t.entry)}, under its limit · stop ${px(t.stop)} · target ${px(t.tgt)} · sell by 3:05 pm · paper only, not approved` : t.entry ? `Sold at the open, ${px(t.entry)} · stop ${px(t.stop)}${t.tgt != null ? ` · target ${px(t.tgt)}` : ""} · when one fills cancel the other · buy back by 3:05 pm` : `Sell at the open with a market order placed 9:00–9:05 am · stop ${d.day.rules.stop_atr} ATR (₹${px(t.atr)} is one ATR) above the opening price${d.day.rules.target_atr ? ` and target ${d.day.rules.target_atr} ATR below it` : ""}, placed after 9:15 from the 9:16 alert · buy back by 3:05 pm`) : `Entry ${t.entry ? px(t.entry) : "at the open"} · ${holdTxt(d, t.sgn > 0 && !!t.keep)}`} · ${esc(t.state.toLowerCase())}${ok(t.pnl) ? " · " + sg(t.pnl, 2) : ""}</div>` : ""}
       <div class="md-dg">${kv("Open · high · low", q ? `${px(q.open)} · ${px(q.high)} · ${px(q.low)}` : "—")}${kv("Gap at the open", q && q.open > 0 && q.prev > 0 ? sg((q.open / q.prev - 1) * 100, 2) : "—", q && q.open > 0 && q.prev > 0 ? col(q.open / q.prev - 1) : "")}${kv("Volume so far", u && u.adv > 0 && q && ok(q.vol) ? num((q.vol / u.adv) * 100, 0) + "% of a usual day" : "—")}${kv("Buy queue · sell queue", q && q.bq > 0 && q.sq > 0 ? `${num((q.bq / (q.bq + q.sq)) * 100, 0)}% · ${num((q.sq / (q.bq + q.sq)) * 100, 0)}%` : "—")}
         ${u && u.res ? kv("Next results", resTxt(u.res), resSoon(sel) ? "am" : "") : ""}${kv("Daily range (ATR)", u ? "₹" + px(u.atr) : t && t.atr ? "₹" + px(t.atr) : "—")}${kv("Yesterday high · low", u ? `${px(u.pdh)} · ${px(u.pdl)}` : "—")}${kv("Model rank, long · short", u ? `${u.rl ?? "—"} · ${u.rs ?? "—"} of ${U.length}` : "—")}${kv("12-month strength", u && ok(u.str) ? num(u.str, 0) + " of 100" : "—")}
