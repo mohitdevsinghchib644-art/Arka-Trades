@@ -207,6 +207,11 @@ export async function angelApi(env, ctx, url) {
       return json({ sym, at: Date.now(), time: angelTime(v.exchTradeTime) ? v.exchTradeTime : v.exchFeedTime || null, ltp: v.ltp, prev: v.close, open: v.open, high: v.high, low: v.low, vwap: v.avgPrice > 0 ? v.avgPrice : null, lastQty: v.lastTradeQty ?? null, vol: v.tradeVolume ?? null,
         totBuy: v.totBuyQuan ?? 0, totSell: v.totSellQuan ?? 0, lower: v.lowerCircuit > 0 ? v.lowerCircuit : null, upper: v.upperCircuit > 0 ? v.upperCircuit : null, buy: lv(dp.buy), sell: lv(dp.sell) });
     }
+    if (op === "find") {                                    // stage 53: tickers that start with, or contain, what was typed. Reads the saved list only; no call to Angel One
+      const q = (url.searchParams.get("q") || "").toUpperCase().replace(/[^A-Z0-9&_-]/g, "").slice(0, 20), T = await angelTokens(env, ctx); if (!T || !T.s) return fail(503, "The ticker list is not ready: run the Market data job once.");
+      if (!q) return json({ q, hits: [] }); const keys = Object.keys(T.s), a = keys.filter((k) => k.startsWith(q)).sort((x, y) => x.length - y.length || (x < y ? -1 : 1)), b = q.length >= 3 ? keys.filter((k) => !k.startsWith(q) && k.includes(q)).sort() : [];
+      return json({ q, hits: [...a, ...b].slice(0, 12).map((s) => ({ s, t: (T.t || {})[s] || "" })), n: keys.length });
+    }
     if (op === "candles") {                                 // intraday or daily candles for one share: ?s=SBIN&i=FIVE_MINUTE&days=5
       const sym = (url.searchParams.get("s") || "").toUpperCase().trim(), iv = url.searchParams.get("i") || "FIVE_MINUTE"; if (!SYM_OK.test(sym) || !ANGEL_INT[iv]) return fail(400, "Which share and interval?");
       const T = await angelTokens(env, ctx), tk = T && angelToken(T, sym); if (!tk) return fail(404, "No Angel One token for " + sym + ".");
