@@ -834,12 +834,37 @@ export async function cronTick(env, ctx, force) {           // every minute from
     if (k < 6) await run("snap", () => snapStep(env, ctx, k));                                         // a slice of the F&O list in the first six minutes of each quarter hour
     if (k >= 6 || m === 556 || m === 557) await run("journal", () => journalStep(env, ctx));            // 9:16 and 9:17 am, then every other minute: stops and targets are checked about once a minute
   }
+  if (m >= 557 && m <= 930 && m % 2 === 1) await run("pf", () => pfWatch(env, ctx, today));                 // stage 49: the desk's own holdings, every other minute: stops, targets and the daily loss limit
   if ((m >= 565 && m <= 568) || (m >= 900 && m <= 903) || (m >= 915 && m <= 918)) await run("remind", () => remindStep(env, ctx, today, m));
   if (m >= 945 && m <= 955 && m % 3 === 0) await run("summary", () => summaryStep(env, ctx, today));
   if (!out.ok && m >= 556 && m <= 931 && out.err) {            // a failure in market hours: one warning a day (it keeps trying every minute)
     try { await pushAlerts(env, await getSettings(env), [{ key: today + "|health|run", day: today, kind: "health", level: "warn", title: "ARKA · The live journal hit a problem", body: out.err.replace(/bot\d+:[\w-]+/g, "bot***") + "\nIt tries again every minute. This warning is sent once a day." }]); } catch { /* storage itself may be down */ }
   }
   return out;
+}
+// ── Stage 49: watching the desk's own portfolio. Reads holdings, stops and limits from Supabase and live prices from Angel One (quotes only). It never places
+// an order: an alert tells the desk to act by hand. Alerts are kind "pf": stored with an empty public text and never listed for members. ──
+export const PF_LIMITS = { daily: 2, dd: 10, risk: 6, stock: 20, sector: 35 };
+const pfInr = (v) => "₹" + Math.round(Math.abs(v)).toLocaleString("en-IN");
+export async function pfWatch(env, ctx, today) {
+  const [lots, sells, plans, sets] = await Promise.all([optional(env, "portfolio?select=symbol,quantity,buy_price"), optional(env, "portfolio_sells?select=symbol,quantity"), optional(env, "portfolio_plan?select=symbol,stop_loss,target"), optional(env, "portfolio_settings?select=key,value")]);
+  const qty = {}, cost = {};
+  for (const r of lots.rows) { const s = cleanSym(r.symbol), q = Number(r.quantity); if (!s || !(q > 0)) continue; qty[s] = (qty[s] || 0) + q; cost[s] = (cost[s] || 0) + q * Number(r.buy_price || 0); }
+  for (const r of sells.rows) { const s = cleanSym(r.symbol); if (s && qty[s] != null) qty[s] -= Number(r.quantity) || 0; }      // net shares; a split since the buy is not adjusted here (the page does that)
+  const syms = Object.keys(qty).filter((s) => qty[s] > 1e-9); if (!syms.length) return { held: 0 };
+  const set = {}; for (const r of sets.rows) set[r.key] = r.value;
+  const L = { ...PF_LIMITS, ...(set.limits || {}) }, acct = set.account && set.account.size > 0 ? Number(set.account.size) : 0, stop = {}, tgt = {};
+  for (const r of plans.rows) { const s = cleanSym(r.symbol); if (r.stop_loss != null && Number(r.stop_loss) > 0) stop[s] = Math.max(stop[s] || 0, Number(r.stop_loss)); if (r.target != null && Number(r.target) > 0) tgt[s] = Math.min(tgt[s] || Infinity, Number(r.target)); }
+  const Q = {}; for (let i = 0; i < syms.length; i += 50) Object.assign(Q, await angelQuotes(env, ctx, syms.slice(i, i + 50)));
+  const list = [], hand = "Act by hand in your broker: this site places no orders."; let day = 0, val = 0, priced = 0;
+  for (const s of syms) { const a = Q[s]; if (!a || !(a.ltp > 0)) continue; const q = qty[s]; priced++; val += q * a.ltp; if (a.close > 0) day += q * (a.ltp - a.close);
+    if (stop[s] && a.ltp <= stop[s]) list.push({ key: `${today}|pf|stop|${s}`, day: today, kind: "pf", level: "warn", pub: "", title: `PORTFOLIO · ${s} stop hit`, body: `Last ${a.ltp} is at or below your stop ${stop[s]}. You hold ${q} shares, about ${pfInr(q * a.ltp)}.\n${hand}` });
+    else if (tgt[s] && tgt[s] !== Infinity && a.ltp >= tgt[s]) list.push({ key: `${today}|pf|target|${s}`, day: today, kind: "pf", level: "info", pub: "", title: `PORTFOLIO · ${s} reached your target`, body: `Last ${a.ltp} against your target ${tgt[s]}. You hold ${q} shares, about ${pfInr(q * a.ltp)}. Book it or raise the stop.\n${hand}` }); }
+  const base = acct || val, lim = L.daily > 0 && base > 0 ? (L.daily / 100) * base : 0;
+  if (lim && day <= -lim) list.push({ key: `${today}|pf|daily`, day: today, kind: "pf", level: "warn", pub: "", title: "PORTFOLIO · Daily loss limit reached", body: `Down ${pfInr(day)} today against your limit of ${pfInr(lim)} (${L.daily}% of ${acct ? "the account" : "holdings"}).\nYour rule: no new trades today. Check every stop.\n${hand}` });
+  else if (lim && day <= -0.75 * lim) list.push({ key: `${today}|pf|daily75`, day: today, kind: "pf", level: "info", pub: "", title: "PORTFOLIO · Three-quarters of the daily loss limit used", body: `Down ${pfInr(day)} today; the limit is ${pfInr(lim)}.` });
+  const n = list.length ? await pushAlerts(env, null, list) : 0;
+  return { held: syms.length, priced, day: Math.round(day), alerts: n };
 }
 // ── Stage 37: exact stops and targets, alerts on the website and Telegram, sizing, and the 60-session check ──
 // Alerts are kept in the table arka_alerts (supabase_arka_alerts.sql) and also sent to Telegram when the Cloudflare secrets TELEGRAM_BOT_TOKEN and
@@ -1251,7 +1276,7 @@ async function alertsApi(env, request, url, me) {          // the alerts list fo
   }
   try {
     const since = Math.max(0, Math.floor(+url.searchParams.get("since") || 0)), rows = (await sb(env, `arka_alerts?select=id,ts,day,kind,level,title,body,pub&order=id.desc&limit=${since ? 60 : 40}${since ? "&id=gt." + since : ""}`)) || [];
-    return json({ ready: true, telegram: tgOn(env), admin, alerts: rows.map((r) => ({ id: r.id, ts: r.ts, day: r.day, kind: r.kind, level: r.level, title: r.title, body: admin ? r.body : r.pub ?? "" })) });
+    return json({ ready: true, telegram: tgOn(env), admin, alerts: rows.filter((r) => admin || r.kind !== "pf").map((r) => ({ id: r.id, ts: r.ts, day: r.day, kind: r.kind, level: r.level, title: r.title, body: admin ? r.body : r.pub ?? "" })) });      // stage 49: portfolio alerts are the desk's alone
   } catch (e) {
     if (e.status === 503) return json({ ready: false, why: "Supabase is not connected.", alerts: [] });
     if (missingTable(e)) return json({ ready: false, why: "Run supabase_arka_alerts.sql once in the Supabase SQL editor.", alerts: [] });
@@ -1431,6 +1456,12 @@ async function portfolio(env, request, url, sub) {
       catch (e) { if (missingTable(e)) return json({ ok: false, missing: true }); throw e; }
       return json({ ok: true });
     }
+    if (sub === "/settings" && m === "POST" && b.limits) {         // stage 49: the desk's own risk limits, in % (daily loss, fall from peak, open risk, one stock, one sector); 0 switches one off
+      const c = (v, hi) => Math.max(0, Math.min(hi, Number(v) || 0)), L = b.limits, limits = { daily: c(L.daily, 50), dd: c(L.dd, 90), risk: c(L.risk, 100), stock: c(L.stock, 100), sector: c(L.sector, 100) };
+      try { await sb(env, "portfolio_settings?on_conflict=key", { method: "POST", headers: { prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key: "limits", value: limits }) }); }
+      catch (e) { if (missingTable(e)) return fail(409, "Saving needs the portfolio_settings table. Open Portfolio in the classic app once and run the SQL it shows."); throw e; }
+      return json({ ok: true, limits });
+    }
     if (sub === "/settings" && m === "POST" && b.account) {        // stage 48: the trading account size (portfolio_settings, key "account"): exposure and cash
       const size = Math.max(0, Math.min(1e11, Number(b.account.size) || 0));
       try { await sb(env, "portfolio_settings?on_conflict=key", { method: "POST", headers: { prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key: "account", value: { size } }) }); }
@@ -1476,6 +1507,7 @@ async function deskFile(env, ctx, url) {
   const f = url.searchParams.get("f");
   if (f === "model") { const t = await repoFile(env, ctx, "arka_data/model/model.json", 120, "main", url.searchParams.get("fresh") === "1"); return t == null ? json({}) : raw(t); }       // stage 44: 2 minutes, not 10       // the Arka Model desk (arka_model.py)
   if (f === "ilab") { const t = await repoFile(env, ctx, "lab.json", 1800, "intraday-data"); return t == null ? json({}) : raw(t); }       // intraday_lab.py results
+  if (f === "mfactors") { const t = await repoFile(env, ctx, "arka_data/model/factors.json", 600); return t == null ? json({}) : raw(t); }      // stage 49: nightly factor returns for the Portfolio risk split
   if (f === "mcharts") { const t = await repoFile(env, ctx, "arka_data/model/charts.json", 120); return t == null ? json({}) : raw(t); }
   if (f === "charts") { const t = await repoFile(env, ctx, "arka_data/signals/charts.json"); return t == null ? json({}) : raw(t); }
   if (f === "chain") { const t = await repoFile(env, ctx, "arka_data/fno/chain_latest.csv", 1800); return json({ rows: t == null ? [] : chainRows(t) }); }
