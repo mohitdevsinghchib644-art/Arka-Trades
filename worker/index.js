@@ -158,6 +158,12 @@ async function angelCall(env, ctx, path, body) {            // a data call; logs
     if (fresh || !/token|session|AG8001|AG8002|AB8050|AB8051|AB1010|401/i.test(why + " " + r.status)) throw new Error("Angel One: " + why.slice(0, 120));
   }
 }
+// stage 60: an index is a calculated number. Nobody trades it, so it has no volume and no order book; its futures contract has both.
+// The order-flow views of an index read the nearest contract that has not expired. T.f = { NIFTY: [["2026-12-29", "token", lot], ...] } comes from the Market data job.
+export const angelFut = (T, sym, today) => { const list = ((T && T.f) || {})[sym]; if (!Array.isArray(list)) return null;
+  const live = list.filter((x) => Array.isArray(x) && /^\d{4}-\d{2}-\d{2}$/.test(String(x[0])) && String(x[0]) >= today && /^\d+$/.test(String(x[1]))).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return live.length ? { exp: String(live[0][0]), tk: String(live[0][1]), lot: +live[0][2] || null } : null; };
+const FUT_MISS = (sym) => "No futures contract for " + sym + " in the ticker list. Only indices with futures have one; if this is NIFTY or BANKNIFTY, run the Market data job once.";
 async function angelTokens(env, ctx) {                      // {SYMBOL: token} for NSE shares, plus the two indices
   const t = await repoFile(env, ctx, "angel_tokens.json", 900, "market-data");
   try { return t ? JSON.parse(t) : null; } catch { return null; }
@@ -201,16 +207,20 @@ export async function angelApi(env, ctx, url) {
     if (op === "quote") { const syms = (url.searchParams.get("s") || "").toUpperCase().split(",").map((x) => x.trim()).filter((x) => SYM_OK.test(x)).slice(0, 50), q = await angelQuotes(env, ctx, syms);
       return json({ at: Date.now(), quotes: Object.fromEntries(Object.entries(q).map(([k, v]) => [k, { ltp: v.ltp, open: v.open, high: v.high, low: v.low, prev: v.close, pct: v.percentChange, vol: v.tradeVolume, oi: v.opnInterest ?? null, buy: v.totBuyQuan ?? null, sell: v.totSellQuan ?? null, hi52: v["52WeekHigh"] > 0 ? v["52WeekHigh"] : null, lo52: v["52WeekLow"] > 0 ? v["52WeekLow"] : null, t: angelTime(v.exchTradeTime) ?? angelTime(v.exchFeedTime) ?? Math.floor(Date.now() / 1000) }])) }); }
     if (op === "depth") {                                   // stage 50: the five best bids and offers for one share, straight from Angel One's quote (read only)
-      const sym = (url.searchParams.get("s") || "").toUpperCase().trim(); if (!SYM_OK.test(sym)) return fail(400, "Which share?");
-      const v = (await angelQuotes(env, ctx, [sym]))[sym]; if (!v) return fail(404, "No Angel One quote for " + sym + ".");
+      const sym = (url.searchParams.get("s") || "").toUpperCase().trim(), fut = url.searchParams.get("x") === "fut"; if (!SYM_OK.test(sym)) return fail(400, "Which share?");
+      let v, FU = null;
+      if (fut) { FU = angelFut(await angelTokens(env, ctx), sym, istNow().toISOString().slice(0, 10)); if (!FU) return fail(404, FUT_MISS(sym));      // the index's nearest futures contract: the same read-only quote call, on the futures segment
+        const d = await angelCall(env, ctx, "/rest/secure/angelbroking/market/v1/quote/", { mode: "FULL", exchangeTokens: { NFO: [FU.tk] } }); v = ((d && d.fetched) || []).find((q) => String(q.symbolToken) === FU.tk) || null; }
+      else v = (await angelQuotes(env, ctx, [sym]))[sym];
+      if (!v) return fail(404, "No Angel One quote for " + sym + (fut ? " futures." : "."));
       const lv = (a) => (Array.isArray(a) ? a.slice(0, 5).map((x) => ({ price: +x.price || 0, quantity: +x.quantity || 0, orders: +x.orders || 0 })) : []), dp = v.depth || {};
       return json({ sym, at: Date.now(), time: angelTime(v.exchTradeTime) ? v.exchTradeTime : v.exchFeedTime || null, ltp: v.ltp, prev: v.close, open: v.open, high: v.high, low: v.low, vwap: v.avgPrice > 0 ? v.avgPrice : null, lastQty: v.lastTradeQty ?? null, vol: v.tradeVolume ?? null,
-        totBuy: v.totBuyQuan ?? 0, totSell: v.totSellQuan ?? 0, lower: v.lowerCircuit > 0 ? v.lowerCircuit : null, upper: v.upperCircuit > 0 ? v.upperCircuit : null, buy: lv(dp.buy), sell: lv(dp.sell) });
+        totBuy: v.totBuyQuan ?? 0, totSell: v.totSellQuan ?? 0, lower: v.lowerCircuit > 0 ? v.lowerCircuit : null, upper: v.upperCircuit > 0 ? v.upperCircuit : null, buy: lv(dp.buy), sell: lv(dp.sell), ...(FU ? { fut: { exp: FU.exp, lot: FU.lot }, oi: v.opnInterest ?? null } : {}) });
     }
     if (op === "find") {                                    // stage 53: tickers that start with, or contain, what was typed. Reads the saved list only; no call to Angel One
       const q = (url.searchParams.get("q") || "").toUpperCase().replace(/[^A-Z0-9&_-]/g, "").slice(0, 20), T = await angelTokens(env, ctx); if (!T || !T.s) return fail(503, "The ticker list is not ready: run the Market data job once.");
-      if (!q) return json({ q, hits: [] }); const keys = Object.keys(T.s), a = keys.filter((k) => k.startsWith(q)).sort((x, y) => x.length - y.length || (x < y ? -1 : 1)), b = q.length >= 3 ? keys.filter((k) => !k.startsWith(q) && k.includes(q)).sort() : [];
-      return json({ q, hits: [...a, ...b].slice(0, 12).map((s) => ({ s, t: (T.t || {})[s] || "" })), n: keys.length });
+      if (!q) return json({ q, hits: [] }); const F = T.f || {}, keys = [...new Set([...Object.keys(T.s), ...Object.keys(F)])], a = keys.filter((k) => k.startsWith(q)).sort((x, y) => x.length - y.length || (x < y ? -1 : 1)), b = q.length >= 3 ? keys.filter((k) => !k.startsWith(q) && k.includes(q)).sort() : [];
+      return json({ q, hits: [...a, ...b].slice(0, 12).map((s) => ({ s, t: F[s] ? "FUT" : (T.t || {})[s] || "" })), n: keys.length });
     }
     if (op === "scan") {                                    // stage 55: the flow scanner. Up to 12 shares a call: one quote call and their saved delivery and options files
       const syms = [...new Set((url.searchParams.get("s") || "").toUpperCase().split(",").map((x) => x.trim()).filter((x) => SYM_OK.test(x)))].slice(0, 12); if (!syms.length) return fail(400, "Which shares?");
@@ -219,10 +229,10 @@ export async function angelApi(env, ctx, url) {
     }
     if (op === "candles") {                                 // intraday or daily candles for one share: ?s=SBIN&i=FIVE_MINUTE&days=5
       const sym = (url.searchParams.get("s") || "").toUpperCase().trim(), iv = url.searchParams.get("i") || "FIVE_MINUTE"; if (!SYM_OK.test(sym) || !ANGEL_INT[iv]) return fail(400, "Which share and interval?");
-      const T = await angelTokens(env, ctx), tk = T && angelToken(T, sym); if (!tk) return fail(404, "No Angel One token for " + sym + ".");
+      const fut = url.searchParams.get("x") === "fut", T = await angelTokens(env, ctx), FU = fut ? angelFut(T, sym, istNow().toISOString().slice(0, 10)) : null, tk = fut ? FU && FU.tk : T && angelToken(T, sym); if (!tk) return fail(404, fut ? FUT_MISS(sym) : "No Angel One token for " + sym + ".");
       const days = Math.max(1, Math.min(ANGEL_INT[iv], +url.searchParams.get("days") || 5)), ist = (ms) => new Date(ms + 19800000).toISOString().slice(0, 16).replace("T", " "), now = Date.now();
-      const rows = (await angelCall(env, ctx, "/rest/secure/angelbroking/historical/v1/getCandleData", { exchange: "NSE", symboltoken: String(tk), interval: iv, fromdate: ist(now - days * 86400000), todate: ist(now) })) || [];
-      return json({ sym, interval: iv, t: rows.map((r) => r[0]), o: rows.map((r) => r[1]), h: rows.map((r) => r[2]), l: rows.map((r) => r[3]), c: rows.map((r) => r[4]), v: rows.map((r) => r[5]) });
+      const rows = (await angelCall(env, ctx, "/rest/secure/angelbroking/historical/v1/getCandleData", { exchange: fut ? "NFO" : "NSE", symboltoken: String(tk), interval: iv, fromdate: ist(now - days * 86400000), todate: ist(now) })) || [];
+      return json({ sym, interval: iv, ...(FU ? { fut: { exp: FU.exp, lot: FU.lot } } : {}), t: rows.map((r) => r[0]), o: rows.map((r) => r[1]), h: rows.map((r) => r[2]), l: rows.map((r) => r[3]), c: rows.map((r) => r[4]), v: rows.map((r) => r[5]) });
     }
   } catch (e) { return fail(502, String(e.message || e).slice(0, 160)); }
   return fail(400, "Unknown request.");
