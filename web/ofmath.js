@@ -239,8 +239,9 @@ export function keyLevels(F, S, o = {}) {                    // the levels a des
     if (n > 21) { add("m1h", "20-day high", hi(n - 21, n - 1), "prev", "highest price of the last 20 sessions"); add("m1l", "20-day low", lo(n - 21, n - 1), "prev", "lowest price of the last 20 sessions"); }
     if (n > 60) { add("yh", `${Math.min(n - 1, 250)}-day high`, hi(Math.max(0, n - 251), n - 1), "prev", "highest price in the loaded history"); add("yl", `${Math.min(n - 1, 250)}-day low`, lo(Math.max(0, n - 251), n - 1), "prev", "lowest price in the loaded history"); }
     for (const k of [20, 50, 200]) add("ma" + k, `${k}-day avg`, avg(k), "day", `average close of the last ${k} sessions`); }
-  const X = o.opt; if (X) { add("cw", "Call wall", X.call_wall, "opt", "strike with the most call open interest: option writers defend it as a ceiling"); add("pw", "Put wall", X.put_wall, "opt", "strike with the most put open interest: option writers defend it as a floor"); add("mp", "Max pain", X.max_pain, "opt", "expiry price at which option buyers lose the most");
-    add("gf", "Gamma flip", X.flip, "opt", "above it dealers' hedging steadies price, below it their hedging adds to moves"); (X.puts || []).forEach((p, i) => add("pw" + (i + 2), "Put wall " + (i + 2), p, "opt", "next-largest put open interest")); (X.calls || []).forEach((p, i) => add("cw" + (i + 2), "Call wall " + (i + 2), p, "opt", "next-largest call open interest")); }
+  const X = o.opt; if (X) { const sh = X.basis || 0, at = (p) => (p > 0 ? p + sh : p), why = (t, p) => t + (sh && p > 0 ? ` · index strike ${inr2(p)}, drawn at the futures price (${sh > 0 ? "+" : "−"}${Math.abs(Math.round(sh))}, the futures' premium over the index)` : "");      // stage 62: option strikes are quoted on the index; on a futures chart they sit higher by the premium
+    add("cw", "Call wall", at(X.call_wall), "opt", why("strike with the most call open interest: option writers defend it as a ceiling", X.call_wall)); add("pw", "Put wall", at(X.put_wall), "opt", why("strike with the most put open interest: option writers defend it as a floor", X.put_wall)); add("mp", "Max pain", at(X.max_pain), "opt", why("expiry price at which option buyers lose the most", X.max_pain));
+    /* stage 62: no "gamma flip" line. Our pre-registered test (GEX_RULES.md, NIFTY 2019-2026) found next-day ranges no wider or narrower on either side of it. */ (X.puts || []).forEach((p, i) => add("pw" + (i + 2), "Put wall " + (i + 2), at(p), "opt", why("next-largest put open interest", p))); (X.calls || []).forEach((p, i) => add("cw" + (i + 2), "Call wall " + (i + 2), at(p), "opt", why("next-largest call open interest", p))); }
   for (const x of o.extra || []) if (x && x.p > 0 && isFinite(x.p) && !(o.daily && (x.g === "piv" || /^dma/.test(x.k)))) L.push(x);
   return L.filter((x) => x.g === "band" || /^[hl]52$/.test(x.k) || Math.abs(x.p / last - 1) < (o.daily ? 0.6 : 0.15)).sort((a, b) => b.p - a.p);
 }
@@ -251,7 +252,51 @@ export function confluence(L, last, tol = 0.0025) {          // levels that sit 
 }
 export function optLevels(d) {                               // option walls from the evening's options map (F&O stocks and the indexes only)
   if (!d || !d.levels) return null; const L = d.levels, C = d.chain || {}, top = (oi, skip) => (C.strike && oi ? C.strike.map((k, i) => [k, oi[i] || 0]).filter(([k]) => k !== skip).sort((a, b) => b[1] - a[1]).slice(0, 2).map((x) => x[0]) : []);
-  return { call_wall: L.call_wall, put_wall: L.put_wall, max_pain: L.max_pain, flip: C.flip, puts: top(C.pe_oi, L.put_wall), calls: top(C.ce_oi, L.call_wall), move5: L.move5, spot: L.spot, exp: L.m_exp, pcr: L.pcr };
+  return { call_wall: L.call_wall, put_wall: L.put_wall, max_pain: L.max_pain, fut: L.fut, puts: top(C.pe_oi, L.put_wall), calls: top(C.ce_oi, L.call_wall), move5: L.move5, spot: L.spot, exp: L.m_exp, pcr: L.pcr };
+}
+export const SQ252 = Math.sqrt(252);
+export const priced = (px, iv) => (px > 0 && iv > 0 ? (px * iv) / SQ252 : null);      // one session's move priced by options: one standard deviation, close to close
+export function ivSource(days, known = {}) {
+  // Stage 62. Which options the evening job's IV comes from on a day (fno_data.py): the front-month contract, or next month's when the front month has
+  // under 5 calendar days left. Monthly expiry: the last Tuesday (Thursday before September 2025), or the trading day before it when that day is a holiday.
+  // days: every known trading day ("YYYY-MM-DD"), to spot past holidays. known: the real expiry for a month, { "YYYY-MM": "YYYY-MM-DD" }, from the
+  // options file (levels.m_exp): a holiday still ahead can't be seen in the data. Returns d -> { exp, left (calendar days), next (true when it reads next month's), sure }.
+  const all = [...new Set(days)].filter(Boolean).sort(), have = new Set(all), maxK = all[all.length - 1] || "", memo = new Map(Object.entries(known)), dd = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
+  const nextM = (m) => { const y = +m.slice(0, 4), mo = +m.slice(5, 7); return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, "0")}`; };
+  const exp = (m) => { if (memo.has(m)) return memo.get(m); const y = +m.slice(0, 4), mo = +m.slice(5, 7), wd = m < "2025-09" ? 4 : 2, last = new Date(Date.UTC(y, mo, 0));
+    let e = new Date(Date.UTC(y, mo - 1, last.getUTCDate() - ((last.getUTCDay() - wd + 7) % 7))).toISOString().slice(0, 10);
+    if (e <= maxK && !have.has(e)) { let b = null; for (const d of all) { if (d >= e) break; if (d.slice(0, 7) === m) b = d; } if (b) e = b; }      // a holiday: the trading day before
+    memo.set(m, e); return e; };
+  return (d) => { let m = d.slice(0, 7), e = exp(m); if (d > e) { m = nextM(m); e = exp(m); }
+    const sure = (x) => x in known || exp(x) <= maxK;      // the expiry is either given or already in the past of the data
+    if (dd(e, d) < 5) { const n = nextM(m), e2 = exp(n); return { exp: e2, left: dd(e2, d), next: true, sure: sure(n) }; }
+    return { exp: e, left: dd(e, d), next: false, sure: sure(m) }; };
+}
+export function ivStats(om, dy, o = {}) {
+  // Stage 62. Implied volatility from the evening's options file (NSE's closing option prices, the F&O job), its 1-day and 5-day change
+  // in volatility points, its percentile over the past year (from the file), and how this share's real sessions compared with the move
+  // the options priced the evening before: Q = next session's high − low ÷ (price × IV ÷ √252). Today's unfinished candle is never used.
+  // For a joined futures series (o.fut), the session after each monthly expiry is left out of close-to-close numbers: its jump can be the gap between two contracts.
+  if (!om || !om.levels || !(om.levels.iv > 0)) return null;
+  const L = om.levels, H = om.hist || {}, dt = H.date || [], ivs = H.iv || [], pxs = H.px || [], n = dt.length, today = o.today || "";
+  const pts = (k) => (n > k && ivs[n - 1] > 0 && ivs[n - 1 - k] > 0 ? (ivs[n - 1] - ivs[n - 1 - k]) * 100 : null);
+  const D = dy && dy.t ? dy.t.map((t) => t.slice(0, 10)) : [], at = new Map(D.map((d, i) => [d, i])), skip = new Set(o.fut ? rolls(D).map((r) => r.next) : []);
+  const Q = [], ins = [];
+  for (let i = 0; i < n; i++) { const iv = ivs[i], px = pxs[i], j = at.get(dt[i]); if (!(iv > 0) || !(px > 0) || j == null || j + 1 >= D.length || D[j + 1] === today) continue;
+    if ((Date.parse(D[j + 1]) - Date.parse(D[j])) / 864e5 > 5) continue;
+    const h = dy.h[j + 1], l = dy.l[j + 1]; if (h > 0 && l > 0 && h >= l) Q.push((h - l) / priced(px, iv));
+    if (!skip.has(D[j + 1]) && dy.c[j] > 0) ins.push(Math.abs(dy.c[j + 1] - dy.c[j]) <= priced(dy.c[j], iv) ? 1 : 0); }
+  Q.sort((a, b) => a - b); const q = (p) => (Q.length ? Q[Math.min(Q.length - 1, Math.round(p * (Q.length - 1)))] : null);
+  let hv = null; const done = D.length && D[D.length - 1] === today ? D.length - 1 : D.length;      // realised volatility of the last 20 finished sessions
+  if (done >= 21) { const r = []; for (let j = done - 20; j < done; j++) if (!skip.has(D[j]) && dy.c[j - 1] > 0 && dy.c[j] > 0) r.push(Math.log(dy.c[j] / dy.c[j - 1]));
+    if (r.length >= 15) { const mu = r.reduce((a, b) => a + b, 0) / r.length; hv = Math.sqrt(r.reduce((a, b) => a + (b - mu) ** 2, 0) / (r.length - 1)) * SQ252; } }
+  // a reading that moved to another month's options is not a change in volatility: those pairs give no change (stage 62 fix)
+  const src = ivSource([...dt, ...D], /^\d{4}-\d{2}-\d{2}$/.test(L.m_exp || "") ? { [L.m_exp.slice(0, 7)]: L.m_exp } : {}), S = dt.map((d) => src(d).exp), moved = (i) => i > 0 && S[i] !== S[i - 1];
+  let d1 = pts(1), d5 = pts(5), since = null, sw = null;
+  if (n > 1 && moved(n - 1)) { d1 = null; sw = dt[n - 1]; }
+  for (let i = n - 1; i > n - 6 && i > 0; i--) if (moved(i)) { d5 = null; sw = dt[i]; if (i < n - 1 && ivs[n - 1] > 0 && ivs[i] > 0) since = { pts: (ivs[n - 1] - ivs[i]) * 100, from: dt[i], k: n - 1 - i }; break; }
+  return { iv: L.iv, pct: L.iv_pct ?? null, at: n ? dt[n - 1] : null, d1, d5, since, sw, src: n ? src(dt[n - 1]) : null, hv, n: Q.length, q50: q(0.5), q25: q(0.25), q75: q(0.75),
+    inside: ins.length ? ins.reduce((a, b) => a + b, 0) / ins.length : null, insideN: ins.length };
 }
 export function events(B, max = 14, floor = 0) {            // floor: a bar's usual traded value (rupees) below which nothing is read; quiet shares give noise
   // effort against result, by fixed rules on the display bars. Readings a tape reader would make; none is a tested signal.
