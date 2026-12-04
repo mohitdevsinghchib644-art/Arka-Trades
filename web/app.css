@@ -1303,6 +1303,9 @@ select:not([multiple]){-webkit-appearance:none;appearance:none;background-image:
 /* stage 55: flow scanner */
 .of-scan tbody tr{cursor:pointer} .of-scan td small{font-size:11.5px;margin-left:4px} .of-scan .am{color:var(--amber);font-weight:600} .of-fl{white-space:normal;min-width:160px} .of-fl .chip{margin:1px 4px 1px 0;font-size:11.5px} .of-bar .rf+.btn{margin-left:0}
 
+/* stage 58: replay of recorded days */
+.of-rp{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px} .of-rp input[type=range]{flex:1 1 220px;min-width:160px;accent-color:var(--amber)} .of-rpt{font-variant-numeric:tabular-nums;font-weight:600;min-width:44px}
+
 /* ── stage 51: HD charts (hdchart.js). The reading row is real text; the chart is a canvas drawn at the screen's own pixel density. ── */
 .hdc-slot{position:relative;min-width:0}
 .hdc{display:flex;flex-direction:column;min-width:0}

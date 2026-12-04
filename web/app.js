@@ -202,7 +202,7 @@ function renderShell() {
     <div id="msearch"></div><main id="main"></main>
     <nav class="nav"><a class="brand only-d" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
       ${NAVG.map(([g, keys]) => (g ? `<div class="navg">${g}</div>` : "") + keys.filter((k) => k !== "portfolio" || isAdmin()).map((k) => { const [, n, d, mob] = TABS.find((t) => t[0] === k); return `<a href="#/${k}" data-tab="${k}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`; }).join("")).join("")}
-      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 57</div></nav></div>`;
+      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 58</div></nav></div>`;
 }
 function paint() {
   const main = $("#main"); if (!main || !S.me) return;
@@ -425,7 +425,7 @@ function pfInput(el, ev) {                                // a control on the Po
 }
 let nwTimer = 0;
 document.addEventListener("hdpick", (e) => { if (S.tab === "oflow") OF.pick(e.detail); });      // stage 56: a bar clicked on a chart (anchor a VWAP, pick a profile range)
-document.addEventListener("input", (e) => { if (e.target.name === "sym" && e.target.form && e.target.form.id === "offind") return OF.type(e.target); if (e.target.id === "q" || e.target.id === "mq") onSearch(e.target.value); else if (e.target.dataset.pf) pfInput(e.target, "input"); else if (e.target.dataset.wl) WL.input(e.target, "input"); else if (e.target.dataset.sc) SC.input(e.target, "input"); else if (e.target.dataset.bx) BX.input(e.target, "input"); else if (e.target.dataset.aa) AA.input(e.target, "input"); else if (e.target.dataset.ac) AC.input(e.target, "input"); else if (e.target.dataset.rs) SK.input(e.target, "input");
+document.addEventListener("input", (e) => { if (e.target.dataset && e.target.dataset.of === "rppos") return OF.scrub(e.target); if (e.target.name === "sym" && e.target.form && e.target.form.id === "offind") return OF.type(e.target); if (e.target.id === "q" || e.target.id === "mq") onSearch(e.target.value); else if (e.target.dataset.pf) pfInput(e.target, "input"); else if (e.target.dataset.wl) WL.input(e.target, "input"); else if (e.target.dataset.sc) SC.input(e.target, "input"); else if (e.target.dataset.bx) BX.input(e.target, "input"); else if (e.target.dataset.aa) AA.input(e.target, "input"); else if (e.target.dataset.ac) AC.input(e.target, "input"); else if (e.target.dataset.rs) SK.input(e.target, "input");
   else if (e.target.dataset.nw) { S.nw[e.target.dataset.nw] = e.target.value; clearTimeout(nwTimer); nwTimer = setTimeout(paint, 180); } });
 document.addEventListener("change", (e) => { if (e.target.dataset.of) return OF.input(e.target); if (e.target.dataset.md) return MD.input(e.target, "change"); if (e.target.dataset.sc) return SC.input(e.target, "change"); if (e.target.dataset.bx) return BX.input(e.target, "change"); if (e.target.dataset.aa) return AA.input(e.target, "change"); if (e.target.dataset.ac) return AC.input(e.target, "change"); if (e.target.dataset.rs) return SK.input(e.target, "change"); if (e.target.dataset.wl) return WL.input(e.target, "change"); if (e.target.dataset.fd) return DK.input(e.target, "change"); if (e.target.dataset.mf === "pick") { S.mf.pick = e.target.value; paint(); return; } if (e.target.dataset.act === "sort") { S.sort = e.target.value; paint(); } else if (e.target.dataset.pf) pfInput(e.target, "change"); });
 document.addEventListener("mouseover", (e) => { if (S.tab === "screener") SC.hover(e); }, { passive: true });

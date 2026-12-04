@@ -176,17 +176,32 @@ export function buildup(H, n = 10) {                         // futures open int
       why: { flat: "open interest moved less than half a percent", long: "price up with open interest up: new longs", short: "price down with open interest up: new shorts", cover: "price up with open interest down: shorts buying back", unwind: "price down with open interest down: longs selling out" }[k] }); }
   return out;
 }
+function fpBar(lo, m, b, s, ratio) {                       // one footprint bar from its buying and selling at each price: busiest price, imbalances, stacked runs, value area
+  let poc = 0; const tot = b.map((x, k) => x + s[k]); tot.forEach((x, k) => { if (x > tot[poc]) poc = k; }); const floor = 0.04 * sum(tot), ib = [], is = [];
+  for (let k = 0; k < m; k++) { if (k > 0 && b[k] >= ratio * s[k - 1] && b[k] > floor) ib.push(k); if (k < m - 1 && s[k] >= ratio * b[k + 1] && s[k] > floor) is.push(k); }      // diagonal: buyers lifting at a price against sellers hitting one step lower
+  const run = (a) => { let best = 0, cur = 0; a.forEach((k, i) => { cur = i && k === a[i - 1] + 1 ? cur + 1 : 1; best = Math.max(best, cur); }); return best; };
+  let va0 = poc, va1 = poc, acc = tot[poc]; const all = sum(tot); while (acc < CFG.va * all && (va0 > 0 || va1 < m - 1)) { const dn = va0 > 0 ? tot[va0 - 1] : -1, up = va1 < m - 1 ? tot[va1 + 1] : -1; if (up >= dn) { va1++; acc += tot[va1]; } else { va0--; acc += tot[va0]; } }
+  const runs = (a) => { const out = []; let st = null; a.forEach((k, i) => { if (i && k === a[i - 1] + 1) return; if (st != null && a[i - 1] - st >= 2) out.push([st, a[i - 1]]); st = k; }); if (st != null && a.length && a[a.length - 1] - st >= 2) out.push([st, a[a.length - 1]]); return out; };      // three or more imbalances on neighbouring prices: a stacked imbalance
+  return { lo, n: m, b, s, poc, ib, is, va0, va1, stackB: run(ib) >= 3, stackS: run(is) >= 3, runB: runs(ib), runS: runs(is), delta: sum(b) - sum(s), vol: all };
+}
+export function clustersRec(F, B, est, rec, fine = 1) {
+  // Stage 58: where the recorder has a share's footprint (volume at each price per minute, side from the bid and offer), it replaces the estimate.
+  // rec: { "YYYY-MM-DD": { "HH:MM": [[price in paise, bought, sold], ...] } }. A bar is used only if the recording holds at least 60% of the candle's volume.
+  if (!rec || !Object.keys(rec).length) return { ...est, nRec: 0 }; const st = est.step, bars = est.bars.slice(); let nRec = 0;
+  for (let j = 0; j < B.t.length; j++) { const D = rec[B.t[j].slice(0, 10)]; if (!D) continue; const m0 = mins(F.t[B.from[j]]), m1 = mins(F.t[B.to[j]]) + fine, cells = [];
+    for (const [hm, list] of Object.entries(D)) { const mm = +hm.slice(0, 2) * 60 + +hm.slice(3, 5); if (mm >= m0 && mm < m1) for (const c of list) cells.push(c); }
+    const got = sum(cells.map((c) => c[1] + c[2])); if (!cells.length || got < 0.6 * B.v[j]) continue;
+    let lo = Math.floor(Math.min(B.l[j], ...cells.map((c) => c[0] / 100)) / st + 1e-9) * st; const hi = Math.max(B.h[j], ...cells.map((c) => c[0] / 100)), m = Math.max(1, Math.floor((hi - lo) / st + 1e-9) + 1), bb = new Array(m).fill(0), ss = new Array(m).fill(0);
+    for (const [p, x, y] of cells) { const k = Math.min(m - 1, Math.max(0, Math.floor((p / 100 - lo) / st + 1e-9))); bb[k] += x; ss[k] += y; }
+    bars[j] = { ...fpBar(lo, m, bb, ss, est.ratio), rec: true, cover: got / (B.v[j] || got) }; nRec++; }
+  return { ...est, bars, nRec };
+}
 export function clusters(F, B, rows = 9, ratio = 3) {        // the footprint: inside every bar, volume at each price split into (estimated) selling and buying, with imbalances and the bar's busiest price
   const n = B.t.length, step = niceTick(med(B.h.map((h, j) => h - B.l[j]).filter((x) => x > 0)) / rows) || 1, dl = estDelta(F), bars = [];
   for (let j = 0; j < n; j++) { const lo = Math.floor(B.l[j] / step + 1e-9) * step, m = Math.max(1, Math.ceil((B.h[j] - lo) / step - 1e-9)), b = new Array(m).fill(0), s = new Array(m).fill(0);
     for (let i = B.from[j]; i <= B.to[j]; i++) { const a = Math.min(m - 1, Math.max(0, Math.floor((F.l[i] - lo) / step))), z = Math.min(m - 1, Math.max(0, Math.floor((F.h[i] - lo) / step))), w = F.v[i] / (z - a + 1), bs = F.v[i] > 0 ? (1 + dl[i] / F.v[i]) / 2 : 0.5;
       for (let k = a; k <= z; k++) { b[k] += w * bs; s[k] += w * (1 - bs); } }
-    let poc = 0; const tot = b.map((x, k) => x + s[k]); tot.forEach((x, k) => { if (x > tot[poc]) poc = k; }); const floor = 0.04 * sum(tot), ib = [], is = [];
-    for (let k = 0; k < m; k++) { if (k > 0 && b[k] >= ratio * s[k - 1] && b[k] > floor) ib.push(k); if (k < m - 1 && s[k] >= ratio * b[k + 1] && s[k] > floor) is.push(k); }      // diagonal: buyers lifting at a price against sellers hitting one step lower
-    const run = (a) => { let best = 0, cur = 0; a.forEach((k, i) => { cur = i && k === a[i - 1] + 1 ? cur + 1 : 1; best = Math.max(best, cur); }); return best; };
-    let va0 = poc, va1 = poc, acc = tot[poc]; const all = sum(tot); while (acc < CFG.va * all && (va0 > 0 || va1 < m - 1)) { const dn = va0 > 0 ? tot[va0 - 1] : -1, up = va1 < m - 1 ? tot[va1 + 1] : -1; if (up >= dn) { va1++; acc += tot[va1]; } else { va0--; acc += tot[va0]; } }
-    const runs = (a) => { const out = []; let st = null; a.forEach((k, i) => { if (i && k === a[i - 1] + 1) return; if (st != null && a[i - 1] - st >= 2) out.push([st, a[i - 1]]); st = k; }); if (st != null && a.length && a[a.length - 1] - st >= 2) out.push([st, a[a.length - 1]]); return out; };      // three or more imbalances on neighbouring prices: a stacked imbalance
-    bars.push({ lo, n: m, b, s, poc, ib, is, va0, va1, stackB: run(ib) >= 3, stackS: run(is) >= 3, runB: runs(ib), runS: runs(is), delta: sum(b) - sum(s), vol: all }); }
+    bars.push(fpBar(lo, m, b, s, ratio)); }
   return { step, bars, ratio };
 }
 export function sessions(F) {                                // one record a day: range, value area, the first hour (initial balance) and the first 15 minutes (opening range)
