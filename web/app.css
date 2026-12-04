@@ -1306,6 +1306,10 @@ select:not([multiple]){-webkit-appearance:none;appearance:none;background-image:
 /* stage 58: replay of recorded days */
 .of-rp{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px} .of-rp input[type=range]{flex:1 1 220px;min-width:160px;accent-color:var(--amber)} .of-rpt{font-variant-numeric:tabular-nums;font-weight:600;min-width:44px}
 
+/* stage 60: the note above an index's order-flow views */
+.of-fut{margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-left:3px solid #6CB8F5;border-radius:10px;background:rgba(108,184,245,.06);color:var(--tx2);font-size:13px;line-height:1.5}
+.of-fut b{color:var(--tx);font-weight:650;margin-right:6px}
+
 /* ── stage 51: HD charts (hdchart.js). The reading row is real text; the chart is a canvas drawn at the screen's own pixel density. ── */
 .hdc-slot{position:relative;min-width:0}
 .hdc{display:flex;flex-direction:column;min-width:0}
