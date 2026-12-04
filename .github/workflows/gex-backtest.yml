@@ -1,0 +1,56 @@
+# Arka Trades · Gamma test
+# Tests the gamma exposure (GEX) claim on NIFTY under the rules in GEX_RULES.md (written before the first run).
+# It downloads NSE's free end-of-day F&O files (the same ones the "F&O data" job uses), measures each day's GEX and implied
+# volatility, and saves bt/gex/days.csv, bt/gex/results.json and bt/gex/results.md in the repository.
+#
+# Run it: Actions tab -> "Gamma test" -> "Run workflow". About 2 to 3 hours. If the log says it stopped early, run it again:
+# it continues where it stopped. It never runs by itself. No secrets are used.
+name: Gamma test
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: "First day to test (the rules use 2019-03-01)"
+        required: false
+        default: "2019-03-01"
+
+permissions:
+  contents: write                 # needed to save the results in the repository
+
+concurrency:
+  group: gex-backtest
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install
+        run: pip install --quiet requests pandas numpy
+
+      - name: Download, measure and test
+        env:
+          FROM: ${{ github.event.inputs.from || '2019-03-01' }}
+        run: python gex_backtest.py --from "$FROM" --minutes 320
+
+      - name: Save to the repository
+        if: always()
+        run: |
+          git config user.name "arka-data-bot"
+          git config user.email "arka-data-bot@users.noreply.github.com"
+          git add bt/gex || true
+          if git diff --cached --quiet; then
+            echo "Nothing new to save."
+            exit 0
+          fi
+          git commit -m "Gamma test $(date -u +%Y-%m-%d)"
+          git pull --rebase --autostash origin "$GITHUB_REF_NAME" || true
+          git push
