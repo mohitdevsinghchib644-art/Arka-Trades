@@ -846,7 +846,8 @@ export async function cronTick(env, ctx, force) {           // every minute from
   const run = async (name, f) => { try { out[name] = await f(); } catch (e) { out.ok = false; out.err = String((e && e.message) || e).slice(0, 200); out[name] = { err: out.err }; } };
   if (force === "all") { await run("journal", () => journalStep(env, ctx)); await run("snap", () => snapStep(env, ctx, 0)); return out; }
   if (m >= 525 && m <= 540 && m % 5 === 0) await run("plan", () => planStep(env, ctx, today, m));          // 8:45 am; 8:50, 8:55 and 9:00 only if it did not go out
-  if (m === 547 || m === 549) await run("pre", () => preopenStep(env, ctx, today));                   // about 9:07 am, in the pre-open
+  if (m === 547 || m === 549) await run("pre", () => preopenStep(env, ctx, today));
+  if (m === 552 || m === 600) await run("tape", () => tapeBackup(env, today));                          // stage 58: 9:12 and 10:00 am, start the recorder if GitHub skipped it                   // about 9:07 am, in the pre-open
   if (m >= 556 && m <= 931) {
     if (k < 6) await run("snap", () => snapStep(env, ctx, k));                                         // a slice of the F&O list in the first six minutes of each quarter hour
     if (k >= 6 || m === 556 || m === 557) await run("journal", () => journalStep(env, ctx));            // 9:16 and 9:17 am, then every other minute: stops and targets are checked about once a minute
@@ -925,6 +926,41 @@ export async function flowWatch(env, ctx, today, m) {
       body: `${g.t[0].toUpperCase() + g.t.slice(1)}.\nLast ${f2(F.ltp)}${F.chg != null ? ` (${F.chg >= 0 ? "+" : ""}${F.chg.toFixed(2)}%)` : ""}${F.vsVwap != null ? `, ${F.vsVwap >= 0 ? "above" : "below"} the day's VWAP ${f2(F.vwap)}` : ""}.\nA fact about today's trading, not a signal. Open Order flow to read it.` }); }
   const n = list.length ? await pushAlerts(env, null, list.slice(0, 8)) : 0;      // at most eight a pass; anything left is found again on the next pass
   return { watched: syms.length, priced: Object.keys(Q).length, deep: deep.size, found: list.length, alerts: n };
+}
+// ── Stage 58: the order-flow recordings. GitHub's "Order flow recorder" job keeps them in a PRIVATE Supabase storage folder ("tape"):
+// <SYMBOL>/<day>.<a|b>.json.gz (book rows) and <SYMBOL>/<day>.<a|b>.fp.json.gz (footprint by minute). The desk only: they cover its holdings. ──
+async function tapeObj(env, method, path, body) {                // the recordings folder is private: read with SUPABASE_SECRET, its own secret, so SUPABASE_KEY never changes
+  const k = env.SUPABASE_SECRET; const r = await fetch(String(env.SUPABASE_URL).replace(/\/+$/, "") + "/storage/v1/" + path, { method, headers: { apikey: k, authorization: "Bearer " + k, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  return r;
+}
+const gunzipJson = async (r) => JSON.parse(await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).text());
+export function tapeMerge(parts, kind) {                   // the morning (a) and afternoon (b) parts of one day as one
+  const ok = parts.filter(Boolean); if (!ok.length) return null; const base = { sym: ok[0].sym, day: ok[0].day, unit: ok[0].unit || "paise", parts: ok.map((x) => x.part) };
+  if (kind === "fp") { const fp = {}; let seen = 0, kept = 0; for (const x of ok) { seen += x.vol_seen || 0; kept += x.vol_footprint || 0; for (const [m, cells] of Object.entries(x.fp || {})) { const tot = (c) => c.reduce((a, r) => a + r[1] + r[2], 0); if (!fp[m] || tot(cells) > tot(fp[m])) fp[m] = cells; } }
+    return { ...base, fp: Object.fromEntries(Object.entries(fp).sort((a, b) => (a[0] < b[0] ? -1 : 1))), vol_seen: seen, vol_footprint: kept }; }
+  const seen = new Set(), rows = []; for (const x of ok) for (const r of x.rows || []) if (!seen.has(r[0])) { seen.add(r[0]); rows.push(r); } rows.sort((a, b) => a[0] - b[0]);
+  return { ...base, cols: ok[0].cols, rows, ticks: ok.reduce((a, x) => a + (x.ticks || 0), 0) };
+}
+async function tapeApi(env, url, me) {
+  if (me.role !== "admin") return fail(403, "The recordings cover the desk's own holdings: only the desk can open them.");
+  if (!env.SUPABASE_URL || !env.SUPABASE_SECRET) return fail(503, "The recordings need the Cloudflare secret SUPABASE_SECRET (Supabase's secret key).");
+  const sym = cleanSym(url.searchParams.get("s")), op = url.searchParams.get("op") || "days"; if (!sym) return fail(400, "Which share?");
+  const enc = encodeURIComponent(sym);
+  if (op === "days") { const r = await tapeObj(env, "POST", "object/list/tape", { prefix: sym + "/", limit: 1000, offset: 0, sortBy: { column: "name", order: "desc" } }); if (r.status === 400 || r.status === 404) return json({ sym, days: [] }); if (!r.ok) return fail(502, "The recordings could not be listed (" + r.status + ").");
+    const by = {}; for (const x of (await r.json()) || []) { const n = String(x.name || ""), m = /^(\d{4}-\d{2}-\d{2})\.([ab])(\.fp)?\.json\.gz$/.exec(n); if (!m) continue; const d = (by[m[1]] = by[m[1]] || { d: m[1], rows: false, fp: false, parts: [] }); if (m[3]) d.fp = true; else d.rows = true; if (!d.parts.includes(m[2])) d.parts.push(m[2]); }
+    return json({ sym, days: Object.values(by).sort((a, b) => (a.d < b.d ? 1 : -1)) }); }
+  const day = String(url.searchParams.get("d") || ""), kind = url.searchParams.get("k") === "fp" ? "fp" : "rows"; if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return fail(400, "Which day?");
+  const parts = await Promise.all(["a", "b"].map(async (pt) => { const r = await tapeObj(env, "GET", `object/authenticated/tape/${enc}/${day}.${pt}${kind === "fp" ? ".fp" : ""}.json.gz`); if (!r.ok) return null; try { return await gunzipJson(r); } catch { return null; } }));
+  const out = tapeMerge(parts, kind); if (!out) return fail(404, `No recording of ${sym} on ${day}.`);
+  return json(out);
+}
+export async function tapeBackup(env, today) {               // 09:12 and 10:00 IST: if GitHub has not started today's recorder, start it (needs GH_ACTIONS_TOKEN)
+  if (!env.GH_ACTIONS_TOKEN) return { ok: false, why: "GH_ACTIONS_TOKEN is not set" };
+  const head = { authorization: `Bearer ${env.GH_ACTIONS_TOKEN}`, accept: "application/vnd.github+json", "user-agent": UA, "x-github-api-version": "2022-11-28" }, base = `https://api.github.com/repos/${env.GITHUB_REPO || REPO}/actions/workflows/tape.yml`;
+  const r = await fetch(`${base}/runs?created=%3E%3D${today}&per_page=5`, { headers: head }); if (!r.ok) return { ok: false, status: r.status };
+  const n = ((await r.json()) || {}).total_count || 0; if (n > 0) return { ok: true, running: n };
+  const d = await fetch(`${base}/dispatches`, { method: "POST", headers: { ...head, "content-type": "application/json" }, body: JSON.stringify({ ref: "main" }) });
+  return { ok: d.status === 204, started: d.status === 204, status: d.status };
 }
 // ── Stage 37: exact stops and targets, alerts on the website and Telegram, sizing, and the 60-session check ──
 // Alerts are kept in the table arka_alerts (supabase_arka_alerts.sql) and also sent to Telegram when the Cloudflare secrets TELEGRAM_BOT_TOKEN and
@@ -1930,6 +1966,7 @@ export default {
       if (p === "/api/settings") return settingsApi(env, request, me);
       if (p === "/api/status") return statusApi(env, ctx, me);
       if (p === "/api/deals") return deals(env, ctx, url);
+      if (p === "/api/tape") return tapeApi(env, url, me);
       if (p === "/api/brief") return brief(env, ctx, url, request, me);
       if (p === "/api/market") return market(env, ctx, url);
       if (p === "/api/scan") return scanFile(env, ctx, url);
