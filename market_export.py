@@ -486,9 +486,31 @@ def run_tokens(out: Path) -> list:
     The full file is tens of megabytes, far too big for the Worker to read, so it is reduced here every night."""
     import requests
     r = requests.get("https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json", timeout=120, headers={"user-agent": "Mozilla/5.0"})
-    r.raise_for_status(); rows = r.json(); s, ix, series = {}, {}, {}
+    r.raise_for_status(); rows = r.json(); s, ix, series, fut = {}, {}, {}, {}
     EQ_SERIES = ("EQ", "BE", "BZ", "SM", "ST", "SZ")
+    FUT_IDX = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50")      # the NSE indices that have futures
+    today = datetime.now().date()
+
+    def _expiry(v):                                                   # Angel One writes 30DEC2025; older files had 30-12-2025
+        for f in ("%d%b%Y", "%d-%b-%Y", "%d-%m-%Y", "%Y-%m-%d"):
+            try:
+                return datetime.strptime(str(v).strip().title() if "%b" in f else str(v).strip(), f).date()
+            except ValueError:
+                pass
+        return None
+
     for x in rows:
+        if x.get("exch_seg") == "NFO":                                # stage 60: index futures. An index has no volume or order book; its futures contract has both
+            nm, tk = str(x.get("name", "")), str(x.get("token", ""))
+            if x.get("instrumenttype") == "FUTIDX" and nm in FUT_IDX and tk.isdigit():
+                e = _expiry(x.get("expiry"))
+                if e and e >= today:
+                    try:
+                        lot = int(float(x.get("lotsize") or 0))
+                    except ValueError:
+                        lot = 0
+                    fut.setdefault(nm, []).append([e.isoformat(), tk, lot])
+            continue
         if x.get("exch_seg") != "NSE":
             continue
         sym, tk = str(x.get("symbol", "")), str(x.get("token", ""))
@@ -511,8 +533,9 @@ def run_tokens(out: Path) -> list:
     if len(s) < 500:
         raise SystemExit(f"Angel One's symbol file looked wrong: only {len(s)} NSE shares found")
     out.mkdir(parents=True, exist_ok=True)
-    (out / "angel_tokens.json").write_text(json.dumps({"built": datetime.now().isoformat(timespec="minutes"), "n": len(s), "s": s, "i": ix, "t": series}, separators=(",", ":")))
+    (out / "angel_tokens.json").write_text(json.dumps({"built": datetime.now().isoformat(timespec="minutes"), "n": len(s), "s": s, "i": ix, "t": series, "f": {k: sorted(v)[:3] for k, v in fut.items()}}, separators=(",", ":")))
     print(f"Angel One tokens: {len(s)} NSE shares ({len(series)} outside the EQ series), {len(ix)} indices: {', '.join(sorted(ix)[:80])}")
+    print("Index futures: " + (", ".join(f"{k} {len(v)}" for k, v in sorted(fut.items())) or "none found (the symbol file had no FUTIDX rows on NFO)"))
     return ["angel_tokens.json"]
 
 
