@@ -1,0 +1,475 @@
+{
+ "built": "2026-12-04T15:14:21+05:30",
+ "rules": "GEX_RULES.md",
+ "coverage": {
+  "from": "2019-03-01",
+  "to": "2026-12-03",
+  "days_measured": 1911,
+  "holidays_or_unreadable": 114,
+  "weekdays_left": 0,
+  "complete": true
+ },
+ "iv_check": {
+  "compared": 3822,
+  "same": 3822
+ },
+ "symbols": {
+  "NIFTY": {
+   "design_median_q": 1.0603,
+   "conventions": {
+    "us": {
+     "design": {
+      "days": 946,
+      "neg_days": 229,
+      "pos_days": 717,
+      "q_neg": 1.241,
+      "q_pos": 1.162,
+      "q_neg_median": 1.102,
+      "q_pos_median": 1.051,
+      "K": 1.068,
+      "K_95": [
+       0.972,
+       1.172
+      ],
+      "H2": {
+       "n": 941,
+       "coef": 0.0085,
+       "t": 0.29,
+       "pct": 0.9
+      },
+      "H3": {
+       "n": 946,
+       "hit": 51.8,
+       "base": 50.0
+      },
+      "K_without_expiry_days": 1.066,
+      "K_true_range": 1.109,
+      "by_size_of_gex": {
+       "small": {
+        "neg_days": 170,
+        "pos_days": 146,
+        "q_neg": 1.18,
+        "q_pos": 1.188,
+        "q_neg_median": 1.069,
+        "q_pos_median": 1.057
+       },
+       "middle": {
+        "neg_days": 55,
+        "pos_days": 260,
+        "q_neg": 1.445,
+        "q_pos": 1.19,
+        "q_neg_median": 1.19,
+        "q_pos_median": 1.075
+       },
+       "large": {
+        "neg_days": 4,
+        "pos_days": 311,
+        "q_neg": 1.011,
+        "q_pos": 1.126,
+        "q_neg_median": 1.079,
+        "q_pos_median": 1.036
+       }
+      }
+     },
+     "unseen": {
+      "days": 964,
+      "neg_days": 91,
+      "pos_days": 873,
+      "q_neg": 1.236,
+      "q_pos": 1.18,
+      "q_neg_median": 1.09,
+      "q_pos_median": 1.077,
+      "K": 1.047,
+      "K_95": [
+       0.953,
+       1.156
+      ],
+      "H2": {
+       "n": 964,
+       "coef": 0.0303,
+       "t": 0.65,
+       "pct": 3.1
+      },
+      "H3": {
+       "n": 964,
+       "hit": 48.3,
+       "base": 52.2
+      },
+      "K_without_expiry_days": 1.055,
+      "K_true_range": 1.222,
+      "by_size_of_gex": {
+       "small": {
+        "neg_days": 82,
+        "pos_days": 240,
+        "q_neg": 1.254,
+        "q_pos": 1.214,
+        "q_neg_median": 1.097,
+        "q_pos_median": 1.127
+       },
+       "middle": {
+        "neg_days": 9,
+        "pos_days": 312,
+        "q_neg": 1.068,
+        "q_pos": 1.159,
+        "q_neg_median": 0.862,
+        "q_pos_median": 1.064
+       },
+       "large": {
+        "neg_days": 0,
+        "pos_days": 321,
+        "q_neg": null,
+        "q_pos": 1.175,
+        "q_neg_median": null,
+        "q_pos_median": 1.056
+       }
+      }
+     },
+     "H1": "NOT CONFIRMED",
+     "H2_adds": false,
+     "H3_passes": false
+    },
+    "in": {
+     "design": {
+      "days": 946,
+      "neg_days": 74,
+      "pos_days": 638,
+      "q_neg": 1.097,
+      "q_pos": 1.167,
+      "q_neg_median": 1.008,
+      "q_pos_median": 1.07,
+      "K": 0.94,
+      "K_95": [
+       0.85,
+       1.029
+      ],
+      "H2": {
+       "n": 707,
+       "coef": -0.0142,
+       "t": -0.3,
+       "pct": -1.4
+      },
+      "H3": {
+       "n": 712,
+       "hit": 48.0,
+       "base": 50.3
+      },
+      "K_without_expiry_days": 0.988,
+      "K_true_range": 0.925,
+      "by_size_of_gex": {
+       "small": {
+        "neg_days": 55,
+        "pos_days": 183,
+        "q_neg": 1.113,
+        "q_pos": 1.099,
+        "q_neg_median": 1.006,
+        "q_pos_median": 1.037
+       },
+       "middle": {
+        "neg_days": 13,
+        "pos_days": 224,
+        "q_neg": 1.001,
+        "q_pos": 1.163,
+        "q_neg_median": 1.031,
+        "q_pos_median": 1.027
+       },
+       "large": {
+        "neg_days": 6,
+        "pos_days": 231,
+        "q_neg": 1.155,
+        "q_pos": 1.224,
+        "q_neg_median": 1.068,
+        "q_pos_median": 1.096
+       }
+      }
+     },
+     "unseen": {
+      "days": 964,
+      "neg_days": 39,
+      "pos_days": 913,
+      "q_neg": 1.221,
+      "q_pos": 1.186,
+      "q_neg_median": 1.008,
+      "q_pos_median": 1.087,
+      "K": 1.03,
+      "K_95": [
+       0.805,
+       1.328
+      ],
+      "H2": {
+       "n": 952,
+       "coef": -0.0337,
+       "t": -0.4,
+       "pct": -3.3
+      },
+      "H3": {
+       "n": 952,
+       "hit": 46.8,
+       "base": 52.4
+      },
+      "K_without_expiry_days": 1.126,
+      "K_true_range": 1.039,
+      "by_size_of_gex": {
+       "small": {
+        "neg_days": 35,
+        "pos_days": 283,
+        "q_neg": 1.1,
+        "q_pos": 1.198,
+        "q_neg_median": 1.019,
+        "q_pos_median": 1.093
+       },
+       "middle": {
+        "neg_days": 3,
+        "pos_days": 313,
+        "q_neg": 2.744,
+        "q_pos": 1.207,
+        "q_neg_median": 0.926,
+        "q_pos_median": 1.104
+       },
+       "large": {
+        "neg_days": 1,
+        "pos_days": 317,
+        "q_neg": 0.892,
+        "q_pos": 1.154,
+        "q_neg_median": 0.892,
+        "q_pos_median": 1.056
+       }
+      }
+     },
+     "H1": "NOT CONFIRMED",
+     "H2_adds": false,
+     "H3_passes": false
+    }
+   },
+   "sign_agreement_pct": 79.6
+  },
+  "BANKNIFTY": {
+   "design_median_q": 1.1495,
+   "conventions": {
+    "us": {
+     "design": {
+      "days": 946,
+      "neg_days": 44,
+      "pos_days": 902,
+      "q_neg": 1.146,
+      "q_pos": 1.28,
+      "q_neg_median": 1.113,
+      "q_pos_median": 1.153,
+      "K": 0.895,
+      "K_95": [
+       0.827,
+       0.969
+      ],
+      "H2": {
+       "n": 941,
+       "coef": -0.1163,
+       "t": -2.24,
+       "pct": -11.0
+      },
+      "H3": {
+       "n": 946,
+       "hit": 49.6,
+       "base": 50.0
+      },
+      "K_without_expiry_days": 0.882,
+      "K_true_range": 0.921,
+      "by_size_of_gex": {
+       "small": {
+        "neg_days": 42,
+        "pos_days": 274,
+        "q_neg": 1.138,
+        "q_pos": 1.399,
+        "q_neg_median": 1.106,
+        "q_pos_median": 1.229
+       },
+       "middle": {
+        "neg_days": 2,
+        "pos_days": 313,
+        "q_neg": 1.295,
+        "q_pos": 1.254,
+        "q_neg_median": 1.295,
+        "q_pos_median": 1.152
+       },
+       "large": {
+        "neg_days": 0,
+        "pos_days": 315,
+        "q_neg": null,
+        "q_pos": 1.201,
+        "q_neg_median": null,
+        "q_pos_median": 1.083
+       }
+      }
+     },
+     "unseen": {
+      "days": 964,
+      "neg_days": 77,
+      "pos_days": 887,
+      "q_neg": 1.234,
+      "q_pos": 1.26,
+      "q_neg_median": 1.195,
+      "q_pos_median": 1.142,
+      "K": 0.979,
+      "K_95": [
+       0.882,
+       1.082
+      ],
+      "H2": {
+       "n": 964,
+       "coef": -0.0068,
+       "t": -0.18,
+       "pct": -0.7
+      },
+      "H3": {
+       "n": 964,
+       "hit": 51.5,
+       "base": 50.3
+      },
+      "K_without_expiry_days": 0.959,
+      "K_true_range": 1.05,
+      "by_size_of_gex": {
+       "small": {
+        "neg_days": 71,
+        "pos_days": 250,
+        "q_neg": 1.231,
+        "q_pos": 1.216,
+        "q_neg_median": 1.192,
+        "q_pos_median": 1.141
+       },
+       "middle": {
+        "neg_days": 5,
+        "pos_days": 316,
+        "q_neg": 1.291,
+        "q_pos": 1.246,
+        "q_neg_median": 1.394,
+        "q_pos_median": 1.121
+       },
+       "large": {
+        "neg_days": 1,
+        "pos_days": 321,
+        "q_neg": 1.195,
+        "q_pos": 1.309,
+        "q_neg_median": 1.195,
+        "q_pos_median": 1.168
+       }
+      }
+     },
+     "H1": "NOT CONFIRMED",
+     "H2_adds": false,
+     "H3_passes": false
+    },
+    "in": {
+     "design": {
+      "days": 946,
+      "neg_days": 89,
+      "pos_days": 623,
+      "q_neg": 1.172,
+      "q_pos": 1.268,
+      "q_neg_median": 1.14,
+      "q_pos_median": 1.139,
+      "K": 0.924,
+      "K_95": [
+       0.849,
+       0.995
+      ],
+      "H2": {
+       "n": 707,
+       "coef": -0.0414,
+       "t": -0.98,
+       "pct": -4.1
+      },
+      "H3": {
+       "n": 712,
+       "hit": 50.3,
+       "base": 50.7
+      },
+      "K_without_expiry_days": 0.977,
+      "K_true_range": 0.915,
+      "by_size_of_gex": {
+       "small": {
+        "neg_days": 56,
+        "pos_days": 182,
+        "q_neg": 1.146,
+        "q_pos": 1.238,
+        "q_neg_median": 1.095,
+        "q_pos_median": 1.136
+       },
+       "middle": {
+        "neg_days": 25,
+        "pos_days": 212,
+        "q_neg": 1.21,
+        "q_pos": 1.309,
+        "q_neg_median": 1.164,
+        "q_pos_median": 1.206
+       },
+       "large": {
+        "neg_days": 8,
+        "pos_days": 229,
+        "q_neg": 1.233,
+        "q_pos": 1.254,
+        "q_neg_median": 1.174,
+        "q_pos_median": 1.092
+       }
+      }
+     },
+     "unseen": {
+      "days": 964,
+      "neg_days": 40,
+      "pos_days": 912,
+      "q_neg": 1.36,
+      "q_pos": 1.258,
+      "q_neg_median": 1.096,
+      "q_pos_median": 1.149,
+      "K": 1.081,
+      "K_95": [
+       0.827,
+       1.364
+      ],
+      "H2": {
+       "n": 952,
+       "coef": -0.0206,
+       "t": -0.26,
+       "pct": -2.0
+      },
+      "H3": {
+       "n": 952,
+       "hit": 49.9,
+       "base": 50.1
+      },
+      "K_without_expiry_days": 1.08,
+      "K_true_range": 1.052,
+      "by_size_of_gex": {
+       "small": {
+        "neg_days": 27,
+        "pos_days": 290,
+        "q_neg": 1.214,
+        "q_pos": 1.281,
+        "q_neg_median": 1.081,
+        "q_pos_median": 1.179
+       },
+       "middle": {
+        "neg_days": 8,
+        "pos_days": 309,
+        "q_neg": 1.032,
+        "q_pos": 1.242,
+        "q_neg_median": 0.956,
+        "q_pos_median": 1.142
+       },
+       "large": {
+        "neg_days": 5,
+        "pos_days": 313,
+        "q_neg": 2.677,
+        "q_pos": 1.253,
+        "q_neg_median": 1.873,
+        "q_pos_median": 1.134
+       }
+      }
+     },
+     "H1": "NOT CONFIRMED",
+     "H2_adds": false,
+     "H3_passes": false
+    }
+   },
+   "sign_agreement_pct": 86.6
+  }
+ },
+ "decision": "Not confirmed for NIFTY: no gamma regime on the site."
+}
