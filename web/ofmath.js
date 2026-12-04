@@ -298,6 +298,37 @@ export function ivStats(om, dy, o = {}) {
   return { iv: L.iv, pct: L.iv_pct ?? null, at: n ? dt[n - 1] : null, d1, d5, since, sw, src: n ? src(dt[n - 1]) : null, hv, n: Q.length, q50: q(0.5), q25: q(0.25), q75: q(0.75),
     inside: ins.length ? ins.reduce((a, b) => a + b, 0) / ins.length : null, insideN: ins.length };
 }
+export const LAMBDA = 0.94;
+export function usualMove(dy, o = {}) {
+  // Stage 63. How far a share usually moves in a session, from its own daily candles (for shares with no options). Chosen by a test written
+  // down before it ran (MOVE_RULES.md) on 2,343 NSE shares over two years: of five ways to measure the size of tomorrow's close-to-close move,
+  // RiskMetrics' EWMA (lambda 0.94: recent sessions count most) was the most accurate in both the design year and the unseen year; for the
+  // usual high-to-low, nothing beat Wilder's ATR(14), so ATR(14) stays, worked out as TradingView does (in rupees, Wilder's smoothing).
+  // A day counts only with open/high/low/close above zero, a sane high and low, and volume. A move of 25% or more is a split, bonus or bad
+  // print (NSE's widest band for a share without options is 20%): it is skipped, and ATR starts again after it. Today's unfinished candle is never used.
+  if (!dy || !dy.t || dy.t.length < 22) return null;
+  const D = dy.t.map((t) => t.slice(0, 10)); let n = D.length; if (n && o.today && D[n - 1] === o.today) n--;
+  const good = (j) => dy.o[j] > 0 && dy.h[j] > 0 && dy.l[j] > 0 && dy.c[j] > 0 && dy.h[j] >= Math.max(dy.o[j], dy.c[j]) - 1e-9 && dy.l[j] <= Math.min(dy.o[j], dy.c[j]) + 1e-9 && (!dy.v || dy.v[j] > 0);
+  const R = []; let prev = -1, hole = false, brk = null, brkJ = -1;
+  for (let j = 0; j < n; j++) { if (!good(j)) { hole = true; continue; }
+    if (prev >= 0) { const r = Math.log(dy.c[j] / dy.c[prev]), gap = (Date.parse(D[j]) - Date.parse(D[prev])) / 864e5;
+      if (Math.abs(Math.exp(r) - 1) >= 0.25) { brk = D[j]; brkJ = j; } else if (!hole && gap <= 5) R.push({ j, r }); }
+    prev = j; hole = false; }
+  if (R.length < 21) return null;
+  // EWMA: seeded with the variance of the first 20 moves; sig[k] is the forecast for move k, made before it
+  const r20 = R.slice(0, 20).map((x) => x.r), mu = r20.reduce((a, b) => a + b, 0) / 20; let s2 = r20.reduce((a, b) => a + (b - mu) ** 2, 0) / 19;
+  const sigAt = {}, ins = [];
+  for (let k = 20; k < R.length; k++) { const sg = Math.sqrt(s2); sigAt[D[R[k].j]] = sg; if (sg > 0) ins.push(Math.abs(R[k].r) <= sg ? 1 : 0); s2 = LAMBDA * s2 + (1 - LAMBDA) * R[k].r ** 2; }
+  const last = ins.slice(-120);
+  // ATR(14), Wilder, in rupees, from the candle after the last split or bad print
+  const tr = []; let p = -1; for (let j = Math.max(0, brkJ); j < n; j++) { if (!good(j)) continue; if (p >= 0) tr.push(Math.max(dy.h[j] - dy.l[j], Math.abs(dy.h[j] - dy.c[p]), Math.abs(dy.l[j] - dy.c[p]))); p = j; }
+  let atr = null; if (tr.length >= 14) { atr = tr.slice(0, 14).reduce((a, b) => a + b, 0) / 14; for (let k = 14; k < tr.length; k++) atr = (atr * 13 + tr[k]) / 14; }
+  let lj = n - 1; while (lj >= 0 && !good(lj)) lj--;
+  const base = lj >= 0 ? dy.c[lj] : null;
+  return { next: Math.sqrt(s2) || null, sigAt, lastDone: lj >= 0 ? D[lj] : null, base, atr, atrPct: atr && base ? atr / base : null, brk, n: R.length,
+    inside: last.length ? last.reduce((a, b) => a + b, 0) / last.length : null, insideN: last.length };
+}
+export const band = (px, sg) => (px > 0 && sg > 0 ? { up: px * Math.exp(sg), dn: px * Math.exp(-sg) } : null);      // ±1σ of a log move, around a price
 export function events(B, max = 14, floor = 0) {            // floor: a bar's usual traded value (rupees) below which nothing is read; quiet shares give noise
   // effort against result, by fixed rules on the display bars. Readings a tape reader would make; none is a tested signal.
   // ABS absorption: at least twice the usual volume, well under the usual range. REJ rejection: a new session extreme on heavy volume that closed back off it.
