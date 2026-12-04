@@ -1,0 +1,71 @@
+# Arka Trades · Order flow recorder (stage 58)
+# Records the desk's own shares (holdings and watchlists, at most 50) from Angel One's live stream all day, and keeps the
+# recordings in a PRIVATE Supabase storage folder. Nothing is saved to GitHub, and the log shows counts only, never share names.
+#
+# The day is two jobs one after the other, because a free GitHub job stops after six hours:
+#   morning    09:10 to 12:20 IST        afternoon  12:20 to 15:35 IST (it starts whenever the morning job ends)
+# If GitHub skips the 09:05 start, the website starts this workflow at about 9:12 and again at 10:00 if nothing has run
+# (needs the Cloudflare secret GH_ACTIONS_TOKEN). Started late, it simply records from then on.
+#
+# It only logs in, makes one quote call and reads the live stream. It cannot place, change or cancel an order.
+# Needs these repository secrets (Settings -> Secrets and variables -> Actions), the same names as in Cloudflare:
+#   ANGEL_API_KEY  ANGEL_CLIENT_CODE  ANGEL_PIN  ANGEL_TOTP_SECRET  SUPABASE_URL  SUPABASE_SECRET (Supabase's secret key, sb_secret_...)
+# SUPABASE_SECRET is used only here, so SUPABASE_KEY (used by the other jobs) never changes.
+name: Order flow recorder
+
+on:
+  schedule:
+    - cron: "35 3 * * 1-5"        # 09:05 IST, Monday to Friday
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tape
+  cancel-in-progress: false
+
+jobs:
+  morning:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: arka_tape.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Record until 12:20 IST
+        env:
+          ANGEL_API_KEY: ${{ secrets.ANGEL_API_KEY }}
+          ANGEL_CLIENT_CODE: ${{ secrets.ANGEL_CLIENT_CODE }}
+          ANGEL_PIN: ${{ secrets.ANGEL_PIN }}
+          ANGEL_TOTP_SECRET: ${{ secrets.ANGEL_TOTP_SECRET }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET: ${{ secrets.SUPABASE_SECRET }}
+        run: python arka_tape.py --part a
+
+  afternoon:
+    needs: morning
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: arka_tape.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Record until 15:35 IST
+        env:
+          ANGEL_API_KEY: ${{ secrets.ANGEL_API_KEY }}
+          ANGEL_CLIENT_CODE: ${{ secrets.ANGEL_CLIENT_CODE }}
+          ANGEL_PIN: ${{ secrets.ANGEL_PIN }}
+          ANGEL_TOTP_SECRET: ${{ secrets.ANGEL_TOTP_SECRET }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET: ${{ secrets.SUPABASE_SECRET }}
+        run: python arka_tape.py --part b
