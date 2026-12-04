@@ -103,7 +103,7 @@ function setCard(d) {                                       // book sizes, funds
   const M = S.md, s = M.set;
   if (!s) return `<div class="card pad md-cap"><div class="mini">Reading your trade settings…</div></div>`;
   if (s.err) return `<div class="card pad md-cap"><div class="mini">Trade settings could not be read: ${esc(s.err)}</div></div>`;
-  const v = mySet() || s.settings, f = (k, label, step, hint) => `<label class="f"><span>${label}</span><input data-md="set:${k}" type="number" min="0" step="${step}" value="${esc(v[k] ?? "")}" inputmode="decimal"><small>${hint}</small></label>`;
+  const v = mySet() || s.settings || {}, f = (k, label, step, hint) => `<label class="f"><span>${label}</span><input data-md="set:${k}" type="number" min="0" step="${step}" value="${esc(v[k] ?? "")}" inputmode="decimal"><small>${hint}</small></label>`;
   const cb = (g, k, label) => `<label class="md-cb"><input type="checkbox" data-md="${g}:${k}"${(v[g] || {})[k] !== false ? " checked" : ""}><span>${label}</span></label>`;
   const sum = v.day_size > 0 || v.long_size > 0 || v.short_size > 0 ? `intraday ₹${num(v.day_size, 0)} · swing longs ₹${num(v.long_size, 0)} · swing shorts ₹${num(v.short_size, 0)}${v.funds > 0 ? ` · funds ₹${num(v.funds, 0)}` : ""}` : "set your book sizes to see quantities in the plan and the alerts";
   const A = d && d.day && d.day.audit, bookD = v.day_size > 0 && (v.books || {}).day !== false ? v.day_size : 0, r100 = (x) => Math.max(100, Math.round(x / 100) * 100), pD = lineAt(A, 1), pW = lineAt(A, 5);      // stage 39: loss lines

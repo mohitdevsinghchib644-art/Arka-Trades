@@ -84,6 +84,10 @@ const icon = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
 const SEARCH_I = '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>';
 
 async function api(path, init) {
+  const loud = !quietApi.test(path); if (loud) busy(1);
+  try { return await api0(path, init); } finally { if (loud) busy(-1); }
+}
+async function api0(path, init) {
   const r = await fetch(path, { credentials: "same-origin", ...init, headers: { "content-type": "application/json", ...((init || {}).headers || {}) } });
   let data = null;
   try { data = await r.json(); } catch { /* not JSON */ }
@@ -139,7 +143,7 @@ function pageSymbols() {
   if (S.tab === "s") return [S.sk.sym, ...(S.sk.code === "RV" ? [] : [])].filter(Boolean);
   return wl.slice(0, 12);
 }
-const refresh = () => { need(pageSymbols()); if (S.tab === "home") HM.loadHome(); };
+const refresh = () => { need([...pageSymbols(), ...STRIP.map((x) => x[1])]); if (S.tab === "home") HM.loadHome(); };
 
 // ── pieces ──
 const qOf = (s) => S.q[s];
@@ -191,18 +195,40 @@ function more() {
 }
 const PAGES = { oflow: OF.page, home: HM.page, watchlist: WL.page, portfolio: PFV.page, regime: RG.page, flow: MF.page, news: NW.page, s: SK.page, research: SK.landing, signals: DK.page, screener: SC.page, backtest: BX.page, arka: AA.page, brief: BR.page, account: AC.page, more };
 
+// ── stage 64: the market strip, the collapsible side bar, the loading line ──
+const STRIP = [["NIFTY 50", "^NSEI"], ["BANK NIFTY", "^NSEBANK"], ["India VIX", "^INDIAVIX"]];
+const navMini = () => { try { return localStorage.getItem("arka_nav") === "mini"; } catch { return false; } };
+function toggleNav() { const m = !navMini(); try { localStorage.setItem("arka_nav", m ? "mini" : "full"); } catch { /* private mode */ } const sh = document.querySelector(".shell"); if (sh) sh.classList.toggle("navmini", m); setTimeout(() => window.dispatchEvent(new Event("resize")), 220); }
+const stripLast = {};
+function stripHtml() {
+  return STRIP.map(([n, sym]) => { const a = S.q[sym], h = S.hm.ov && S.hm.ov[sym], q = a && a.ok ? a : h && h.ok ? h : a;
+    const ok = q && q.ok && q.price > 0, pct = ok ? (q.pct ?? q.chg ?? null) : null;
+    return `<div class="mx" data-sx="${sym}" title="${n}${ok && q.live ? " · live" : ""}"><span>${n}</span><b>${ok ? num(q.price) : '<i class="sk" style="min-width:58px;height:12px"></i>'}</b>${ok ? `<small class="${cls(pct)}">${pc(pct)}</small>` : ""}</div>`; }).join("");
+}
+function paintStrip() {
+  const el = $("#mstrip"); if (!el) return;
+  const before = {}; STRIP.forEach(([, sym]) => { const a = S.q[sym], h = S.hm.ov && S.hm.ov[sym], q = a && a.ok ? a : h; before[sym] = q && q.ok ? q.price : null; });
+  el.innerHTML = stripHtml();
+  STRIP.forEach(([, sym]) => { const v = before[sym]; if (v != null && stripLast[sym] != null && v !== stripLast[sym]) { const x = el.querySelector(`[data-sx="${sym}"]`); if (x) x.classList.add("flash"); } stripLast[sym] = v; });
+}
+let busyN = 0, busyT = 0;
+const quietApi = /^\/api\/(angel|quotes|alerts|tape|me\b)/;          // background polling never shows the loading line
+function busy(d) { busyN = Math.max(0, busyN + d); clearTimeout(busyT); if (busyN) busyT = setTimeout(() => document.body.classList.add("busy"), 180); else document.body.classList.remove("busy"); }
+
 // ── painting ──
 function renderShell() {
   const open = marketOpen();
-  $("#app").innerHTML = `<div class="shell">
+  $("#app").innerHTML = `<div class="shell${navMini() ? " navmini" : ""}"><div id="busy" aria-hidden="true"></div>
     <header class="top"><a class="brand" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
-      <div class="field only-d"><svg viewBox="0 0 24 24">${SEARCH_I}</svg><input id="q" placeholder="Search a stock, for example TCS or Reliance" autocomplete="off" spellcheck="false"><div id="drop"></div></div>
+      <div class="field only-d"><svg viewBox="0 0 24 24">${SEARCH_I}</svg><input id="q" placeholder="Search a stock" aria-label="Search a stock" autocomplete="off" spellcheck="false"><span class="kbd" aria-hidden="true"><kbd>/</kbd></span><div id="drop"></div></div>
+      <div class="mstrip only-d" id="mstrip" aria-label="Indices">${stripHtml()}</div>
       <span class="sp"></span><span class="mk ${open ? "on" : ""}"><b></b><span class="mkl"><em>Market </em>${open ? "open" : "closed"}</span>${S.live ? '<i class="lv" title="Share and index prices are live from Angel One">Live</i>' : ""}</span>
       ${AL.bell()}<button class="ib only-m" data-act="search" aria-label="Search">${icon(SEARCH_I)}</button></header>
     <div id="msearch"></div><main id="main"></main>
     <nav class="nav"><a class="brand only-d" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
-      ${NAVG.map(([g, keys]) => (g ? `<div class="navg">${g}</div>` : "") + keys.filter((k) => k !== "portfolio" || isAdmin()).map((k) => { const [, n, d, mob] = TABS.find((t) => t[0] === k); return `<a href="#/${k}" data-tab="${k}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`; }).join("")).join("")}
-      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 63</div></nav></div>`;
+      ${NAVG.map(([g, keys]) => (g ? `<div class="navg">${g}</div>` : "") + keys.filter((k) => k !== "portfolio" || isAdmin()).map((k) => { const [, n, d, mob] = TABS.find((t) => t[0] === k); return `<a href="#/${k}" data-tab="${k}" data-tip="${n}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`; }).join("")).join("")}
+      <button class="navx only-d" data-act="navmini" aria-label="Collapse or expand the side bar" title="Collapse or expand the side bar ( [ )"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span>Collapse</span><kbd>[</kbd></button>
+      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 64</div></nav></div>`;
 }
 function paint() {
   const main = $("#main"); if (!main || !S.me) return;
@@ -212,7 +238,10 @@ function paint() {
   const ae = document.activeElement;                       // typing in a Portfolio box: leave the page alone so the cursor stays put
   if (ae && main.contains(ae) && ((ae.dataset.pf && ae.tagName === "INPUT") || (ae.dataset.fd && ae.tagName === "INPUT") || (ae.dataset.md && ae.tagName === "INPUT" && ae.type !== "checkbox") || (ae.form && ae.form.dataset && ae.form.dataset.mdfill) || (ae.dataset.sc && /INPUT|TEXTAREA/.test(ae.tagName)) || (ae.dataset.bx && /INPUT|TEXTAREA/.test(ae.tagName)) || (ae.dataset.aa && /INPUT|TEXTAREA/.test(ae.tagName)) || (S.tab === "account" && /INPUT|TEXTAREA/.test(ae.tagName)) || (S.tab === "portfolio" && /INPUT|TEXTAREA/.test(ae.tagName) && ae.closest("form"))) && !/range|checkbox|file/.test(ae.type)) { if (S.sheet && !typingInSheet()) paintSheet(); return; }
   const keep = ae && main.contains(ae) && ae.dataset && (ae.dataset.nw || ae.dataset.rs === "find" || ae.dataset.wl === "q") ? [ae.dataset.nw ? "nw" : ae.dataset.wl ? "wl" : "rs", ae.dataset.nw || ae.dataset.wl || ae.dataset.rs, ae.selectionStart, ae.selectionEnd] : null;
-  main.className = withRail ? "rail" : ["home", "portfolio", "oflow", "regime", "flow", "news", "s", "signals", "screener", "backtest", "arka"].includes(S.tab) ? "wide" : "";
+  const ent = S.enter || main.classList.contains("enter"); if (S.enter && main.classList.contains("enter")) { main.classList.remove("enter"); void main.offsetWidth; }      // restart the entrance when the page changes again mid-way
+  main.className = (withRail ? "rail" : ["home", "portfolio", "oflow", "regime", "flow", "news", "s", "signals", "screener", "backtest", "arka"].includes(S.tab) ? "wide" : "") + (ent ? " enter" : ""); S.enter = false;
+  if (!main.dataset.ae) { main.dataset.ae = "1"; main.addEventListener("animationend", (e) => { if (e.target === main) main.classList.remove("enter"); }); }
+  paintStrip();
   const y = window.scrollY;
   const newsSide = (S.tab === "home" || S.tab === "s" || S.tab === "watchlist") && innerWidth >= 1280, showNews = newsSide && railPref();
   if (newsSide) {                                         // Home and the stock page on a wide screen: the news panel on the right (Streamlit's news rail)
@@ -229,13 +258,14 @@ function paint() {
 const railPref = () => { try { return localStorage.getItem("arka_news_rail") !== "off"; } catch { return true; } };
 const typingInSheet = () => { const a = document.activeElement; return !!(a && $("#sheet").contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName)); };
 function route() {
+  if (S.results) endSearch();
   const parts = (location.hash.replace(/^#\/?/, "") || "home").split("/"), t = parts[0];
   if (t === "markets") { history.replaceState(null, "", "#/home"); S.tab = "home"; paint(); refresh(); setTimeout(() => { const el = document.getElementById("hm-world"); if (el) el.scrollIntoView(); }, 60); return; }   // the old Markets page: everything it showed is in Home's World section
   S.tab = PAGES[t] ? t : "home";
   if (S.tab === "portfolio" && !isAdmin()) { history.replaceState(null, "", "#/home"); S.tab = "home"; }      // stage 48: the Portfolio holds the desk's real positions; members do not get it
   if (S.tab === "s") { const sym = decodeURIComponent(parts[1] || "").toUpperCase().replace(/[^A-Z0-9&._-]/g, "");
     if (!sym) { location.hash = "#/home"; return; } SK.open(sym, (parts[2] || "").toUpperCase()); }
-  window.scrollTo(0, 0); paint(); refresh();
+  window.scrollTo(0, 0); S.enter = true; paint(); refresh();
   if (S.tab === "brief" && S.br.data !== undefined && Date.now() - (S.br.at || 0) > 90000) BR.load(S.br.day);
   if (S.tab === "regime") RG.loadRegime();
   if (S.tab === "flow") MF.loadFlow();
@@ -304,12 +334,15 @@ let searchTimer = 0, searchSeq = 0;
 function paintDrop() {
   const el = $("#drop") || $("#mdrop"); if (!el) return;
   const r = S.results;
-  el.innerHTML = r == null ? "" : `<div class="drop">${r.length ? r.map((x) => `<button data-sym="${esc(x.sym)}" data-fromsearch="1"><b>${esc(x.sym)}</b><small>${esc(x.name)}</small></button>`).join("")
+  const pg = S.pageHits || [];                          // stage 64: pages match too, so the box doubles as a quick way to jump anywhere
+  el.innerHTML = r == null ? "" : `<div class="drop" role="listbox">${pg.length ? `<div class="dh">Pages</div>${pg.map(([k, n, d]) => `<a class="dpg" href="#/${k}" role="option">${icon(d)}<b>${esc(n)}</b><small>Go to page</small></a>`).join("")}${r.length ? '<div class="dh">Stocks</div>' : ""}` : ""}${r.length ? r.map((x) => `<button data-sym="${esc(x.sym)}" data-fromsearch="1" role="option"><b>${esc(x.sym)}</b><small>${esc(x.name)}</small></button>`).join("") : pg.length ? ""
     : '<div class="mu">No NSE stock found. Try the ticker, for example HDFCBANK.</div>'}</div>`;
 }
 function onSearch(v) {
   clearTimeout(searchTimer);
-  if (v.trim().length < 2) { S.results = null; paintDrop(); return; }
+  if (v.trim().length < 2) { S.results = null; S.pageHits = []; paintDrop(); return; }
+  const lv = v.trim().toLowerCase(); S.pageHits = TABS.filter(([k, n]) => k !== "more" && (k !== "portfolio" || isAdmin()) && (n.toLowerCase().startsWith(lv) || n.toLowerCase().split(" ").some((w) => w.startsWith(lv)))).slice(0, 4);
+  if (S.pageHits.length && S.results == null) { S.results = []; paintDrop(); }
   const seq = ++searchSeq;
   searchTimer = setTimeout(async () => {
     try { const d = await api("/api/search?q=" + encodeURIComponent(v.trim())); if (seq === searchSeq) { S.results = d.results || []; paintDrop(); } } catch { /* ignore */ }
@@ -320,7 +353,13 @@ function toggleMobileSearch(on) {
   $("#msearch").innerHTML = on ? `<div style="padding:4px 16px 8px"><div class="field"><svg viewBox="0 0 24 24">${SEARCH_I}</svg><input id="mq" placeholder="Search a stock, for example TCS" autocomplete="off" spellcheck="false"><div id="mdrop"></div></div></div>` : "";
   if (on) $("#mq").focus();
 }
-function endSearch() { S.results = null; paintDrop(); const q = $("#q"); if (q) q.value = ""; if (S.searching) toggleMobileSearch(false); }
+function dropMove(dir) {                                   // arrow keys walk the results, Enter opens the highlighted one
+  const items = [...document.querySelectorAll(".drop a, .drop button")]; if (!items.length) return false;
+  let i = items.findIndex((x) => x.classList.contains("act")); if (i >= 0) items[i].classList.remove("act");
+  i = dir === 0 ? Math.max(i, 0) : (i + dir + items.length) % items.length; items[i].classList.add("act"); items[i].scrollIntoView({ block: "nearest" });
+  if (dir === 0) items[i].click(); return true;
+}
+function endSearch() { S.results = null; S.pageHits = []; paintDrop(); const q = $("#q"); if (q) q.value = ""; if (S.searching) toggleMobileSearch(false); }
 
 // ── watchlist changes ──
 let toastTimer = 0;
@@ -430,6 +469,10 @@ document.addEventListener("input", (e) => { if (e.target.dataset && e.target.dat
 document.addEventListener("change", (e) => { if (e.target.dataset.of) return OF.input(e.target); if (e.target.dataset.md) return MD.input(e.target, "change"); if (e.target.dataset.sc) return SC.input(e.target, "change"); if (e.target.dataset.bx) return BX.input(e.target, "change"); if (e.target.dataset.aa) return AA.input(e.target, "change"); if (e.target.dataset.ac) return AC.input(e.target, "change"); if (e.target.dataset.rs) return SK.input(e.target, "change"); if (e.target.dataset.wl) return WL.input(e.target, "change"); if (e.target.dataset.fd) return DK.input(e.target, "change"); if (e.target.dataset.mf === "pick") { S.mf.pick = e.target.value; paint(); return; } if (e.target.dataset.act === "sort") { S.sort = e.target.value; paint(); } else if (e.target.dataset.pf) pfInput(e.target, "change"); });
 document.addEventListener("mouseover", (e) => { if (S.tab === "screener") SC.hover(e); }, { passive: true });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (S.sheet) closeSheet(); else endSearch(); }
+  if ((e.target.id === "q" || e.target.id === "mq") && S.results) { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); dropMove(e.key === "ArrowDown" ? 1 : -1); return; } if (e.key === "Enter") { e.preventDefault(); dropMove(0); return; } }
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "") || (document.activeElement && document.activeElement.isContentEditable);
+  if (S.me && ((e.key === "/" && !typing) || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k"))) { const q = $("#q"); if (q && q.offsetParent) { e.preventDefault(); q.focus(); q.select(); return; } if (!typing) { e.preventDefault(); toggleMobileSearch(true); return; } }
+  if (S.me && e.key === "[" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && innerWidth >= 900) { e.preventDefault(); toggleNav(); return; }
   if (e.key === "Enter" && e.target.dataset && /^k\.t(Sym|Date)$/.test(e.target.dataset.sc || "")) { e.preventDefault(); return SC.act("sctest", e.target); }
   if (e.key === "Enter" && e.target.dataset && e.target.dataset.bx === "q") { e.preventDefault(); return BX.enter(e.target); }
   if (e.key === "Enter" && e.target.dataset && e.target.dataset.aa && e.target.tagName === "INPUT") { if (AA.enter(e.target)) e.preventDefault(); return; }
@@ -437,6 +480,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (S.sh
 document.addEventListener("click", async (e) => {
   const a = e.target.closest("[data-act]"), act = a && a.dataset.act;
   if (act) {
+    if (act === "navmini") { e.preventDefault(); return toggleNav(); }
     if (act && act.startsWith("al")) { e.preventDefault(); AL.act(act, a); return; }       // the bell, the pop-ups and the test alert
     if (act && act.startsWith("of") && S.tab === "oflow") { e.preventDefault(); return OF.act(act, a); }      // stage 50: the Order flow page
     if (act && act.startsWith("wl")) { e.preventDefault(); e.stopPropagation(); return WL.act(act, a); }
@@ -513,7 +557,7 @@ async function liveTick() {
   if (!S.me || !S.live || liveBusy || document.hidden || (!marketOpen() && !(S.tab === "signals" && MD.afterHours()))) return;
   const el = document.activeElement; if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;      // do not repaint under someone typing
   const ov = S.tab === "home" ? HM.allTickers().filter((t) => /^\^(NSE|CNX|CRS|INDIAVIX|NSMIDCP)|^NIFTY_/.test(t)) : [];
-  const syms = [...new Set([...pageSymbols(), ...ov, ...(S.tab === "signals" ? MD.monitorChunk() : [])])].filter((x) => x && !/=|-USD$/.test(x)).slice(0, 150); if (!syms.length) return;
+  const syms = [...new Set([...pageSymbols(), ...ov, ...STRIP.map((x) => x[1]), ...(S.tab === "signals" ? MD.monitorChunk() : [])])].filter((x) => x && !/=|-USD$/.test(x)).slice(0, 150); if (!syms.length) return;
   liveBusy = true; let hit = 0;
   try {
     for (let i = 0; i < syms.length; i += 50) {
