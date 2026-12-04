@@ -1621,8 +1621,15 @@ async function deskFile(env, ctx, url) {
     const [head, ...rows] = parseCsv(t); return json({ rows: rows.map((r) => Object.fromEntries((head || []).map((h, i) => [h.trim(), r[i] ?? ""]))) }); }
   if (f === "om") { const t = await repoFile(env, ctx, "arka_data/fno/om.json", 1800); return t == null ? json({ ok: false, missing: true }) : raw(t); }       // the Options map (fno_export.py)
   if (f === "oms") { const sym = cleanSym(url.searchParams.get("s")); if (!sym) return fail(400, "Which stock?");
+    if (OM_IDX.has(sym)) { const t = await repoFile(env, ctx, "arka_data/fno/om.json", 1800); return json(omIndex(t, sym) || { ok: false, missing: true }); }      // stage 62: the indexes live inside om.json, not in a file of their own
     const t = await repoFile(env, ctx, `arka_data/fno/om/${sym.replace(/&/g, "%26")}.json`, 1800); return t == null ? json({ ok: false, missing: true }) : raw(t); }
   return fail(400, "Which file?");
+}
+const OM_IDX = new Set(["NIFTY", "BANKNIFTY"]);
+export function omIndex(text, sym) {                         // one index from om.json, in the shape of a stock's own file: { sym, levels, chain (the monthly expiry), hist }
+  let d; try { d = JSON.parse(text); } catch { return null; }
+  const x = d && d.indexes && d.indexes[sym]; if (!x || !x.levels) return null;
+  const c = x.chain || {}; return { sym, name: x.name || sym, asof: d.asof || null, levels: x.levels, chain: c.m || (c.strike ? c : {}), hist: x.hist || {} };
 }
 export function chainRows(text) {                          // chain_latest.csv → [{sym, exp, strike, ce_oi, pe_oi}] for the two indexes (a line scan: the file has every F&O stock)
   const lines = String(text).split("\n"), h = (lines[0] || "").trim().split(","), ix = Object.fromEntries(h.map((k, i) => [k, i])), out = [];
