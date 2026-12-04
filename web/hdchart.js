@@ -84,7 +84,7 @@ function norm(s) {
     levels: (s.levels || []).filter((L) => fin(L.p)).map((L) => ({ ...L, c: colr(L.c) })), zones: (s.zones || []).filter((z) => fin(z.lo) && fin(z.hi)).map((z) => ({ ...z, c: colr(z.c) })),
     marks: (s.marks || []).filter((m) => m.i >= 0 && m.i < N).map((m) => ({ ...m, c: colr(m.c) })), profile: s.profile || null, panes: s.panes || [], xbands: s.xbands || [], heat: s.heat || null, fp: s.fp || null, sprof: s.sprof || null, cob: s.cob || null, tpo: s.tpo || null, hide: s.hide || [], style: s.style || "candles", dark: !!s.dark,
     fmt: s.fmt || ((v) => inr(v, 2)), log: !!s.log, off: s.off ?? (C ? 3 : 0), pan: s.pan || (C ? "free" : "zoom"), wheel: s.wheel || (C ? "free" : "ctrl"), tools: s.tools ?? !!C, big: s.big ?? !!C,
-    h: s.h || 300, hm: s.hm || s.h || 240, title: s.title || "", sub: s.sub || "", hint: s.hint || "", chips: s.chips || [], extra: s.extra || null, kind: s.kind || "", viewN: s.view || 0, last: s.last ?? !!C, label: s.label || "",
+    h: s.h || 300, hm: s.hm || s.h || 240, title: s.title || "", sub: s.sub || "", hint: s.hint || "", chips: s.chips || [], extra: s.extra || null, kind: s.kind || "", viewN: s.view || 0, fixed: !!s.fixed, last: s.last ?? !!C, label: s.label || "",
     ident: `${mode}|${C ? 1 : 0}|${s.style || ""}|${s.fp ? "fp" : ""}${s.sprof ? "sp" : ""}${s.tpo ? "tpo" : ""}${s.heat ? "h" : ""}|${lines.map((L) => L.id).join(",")}` };
 }
 const height = (S) => (small() ? S.hm : S.h);
@@ -147,11 +147,16 @@ class Chart {
   redraw() { if (this.raf) return; this.raf = requestAnimationFrame(() => { this.raf = 0; if (this.root.isConnected) this.paint(); }); }
   on(x) { return !x.layer || !this.hidden.has(x.layer); }
   heatImage(Hm) {                                            // the heat map as a small image, one pixel a cell; drawn scaled, so panning and zooming never rebuild it
-    const c = this.hi; if (c && c.v === Hm.v && c.ref === Hm.ref && c.n === Hm.n) return c.cv;
+    const c = this.hi, ck = Hm.cut ? Hm.cut[0] + ":" + Hm.cut[1] : ""; if (c && c.v === Hm.v && c.ref === Hm.ref && c.n === Hm.n && c.ck === ck) return c.cv;
     const N = Math.max(1, Math.floor(Hm.v.length / Hm.n)), cv = document.createElement("canvas"); cv.width = N; cv.height = Hm.n; const x = cv.getContext("2d"), im = x.createImageData(N, Hm.n), px = im.data, lut = heatLut().b, g = Hm.gamma || 0.6;
-    const Q = Hm.q || null, rank = (val) => { let a = 0, b = 255; while (a < b) { const m = (a + b + 1) >> 1; if (Q[m] <= val) a = m; else b = m - 1; } return a; };
-    for (let i = 0; i < N; i++) for (let k = 0; k < Hm.n; k++) { const val = Hm.v[i * Hm.n + k]; if (!(val > 0)) continue; const q = (Q ? rank(val) : Math.min(255, Math.floor(255 * Math.pow(Math.min(1, val / Hm.ref), g)))) * 4, o = ((Hm.n - 1 - k) * N + i) * 4; px[o] = lut[q]; px[o + 1] = lut[q + 1]; px[o + 2] = lut[q + 2]; px[o + 3] = lut[q + 3]; }
-    x.putImageData(im, 0, 0); this.hi = { v: Hm.v, ref: Hm.ref, n: Hm.n, cv }; return cv;
+    const Q = Hm.q || null, cut = Hm.cut || null, span = cut ? Math.max(1e-9, cut[1] - cut[0]) : 1, rank = (val) => { let a = 0, b = 255; while (a < b) { const m = (a + b + 1) >> 1; if (Q[m] <= val) a = m; else b = m - 1; } return a; };
+    // with cutoffs (a liquidity map): a size at or under the lower cutoff is the darkest colour, at or over the upper cutoff the brightest, in between by its place between the two.
+    // a negative cell is a size last seen there but not confirmed now: the same colour, greyed and much fainter.
+    for (let i = 0; i < N; i++) for (let k = 0; k < Hm.n; k++) { const raw = Hm.v[i * Hm.n + k], val = raw < 0 ? -raw : raw; if (!(val > 0)) continue;
+      const q = (cut ? Math.max(13, Math.min(255, Math.floor(255 * Math.pow(Math.min(1, Math.max(0, val - cut[0]) / span), g)))) : Q ? rank(val) : Math.min(255, Math.floor(255 * Math.pow(Math.min(1, val / Hm.ref), g)))) * 4, o = ((Hm.n - 1 - k) * N + i) * 4;
+      if (raw < 0) { const y = (lut[q] * 3 + lut[q + 1] * 6 + lut[q + 2]) / 10; px[o] = (lut[q] * 3 + y * 7) / 10; px[o + 1] = (lut[q + 1] * 3 + y * 7) / 10; px[o + 2] = (lut[q + 2] * 3 + y * 7 + 140) / 10; px[o + 3] = Math.round(lut[q + 3] * 0.3); }
+      else { px[o] = lut[q]; px[o + 1] = lut[q + 1]; px[o + 2] = lut[q + 2]; px[o + 3] = lut[q + 3]; } }
+    x.putImageData(im, 0, 0); this.hi = { v: Hm.v, ref: Hm.ref, n: Hm.n, ck, cv }; return cv;
   }
 
   draw() {
@@ -164,7 +169,7 @@ class Chart {
     const profW = prof || cob ? clamp(Math.round(W * (sm ? 0.15 : 0.14)), f(48), f(168)) : 0;
     if (!this.view) { const estPx = W - f(64) - profW; let gut = 0; ctx.font = font(10.5, 600);      // a candle chart keeps a clear margin at the right, wide enough for the names of its levels
       if (C) { for (const L of levels) if (L.n && L.x0 == null) gut = Math.max(gut, ctx.measureText(L.n).width); if (gut) gut = Math.min(Math.ceil(gut) + f(18), Math.round(estPx * (sm ? 0.22 : 0.17))); }
-      const n0 = S.viewN ? Math.min(S.N, S.viewN) : C ? clamp(Math.round((estPx - gut) / d / (sm ? 5.5 : 7.5)), Math.min(24, S.N), S.N) : S.N, off = Math.max(S.off, gut ? Math.ceil((gut * n0) / Math.max(1, estPx - gut)) : 0), n = n0 + off; this.off = off; this.gut = gut; this.view = { a: S.N + off - n, n }; }
+      const n0 = S.viewN ? (S.fixed ? S.viewN : Math.min(S.N, S.viewN)) : C ? clamp(Math.round((estPx - gut) / d / (sm ? 5.5 : 7.5)), Math.min(24, S.N), S.N) : S.N, off = Math.max(S.off, gut ? Math.ceil((gut * n0) / Math.max(1, estPx - gut)) : 0), n = n0 + off; this.off = off; this.gut = gut; this.view = { a: S.N + off - n, n }; }
     const v = this.view, i0 = clamp(Math.floor(v.a), 0, S.N - 1), i1 = clamp(Math.ceil(v.a + v.n) - 1, 0, S.N - 1);
 
     // the price range on screen
@@ -227,7 +232,7 @@ class Chart {
     if (nDays && plotW / nDays > f(46)) for (let i = Math.max(1, i0); i <= i1; i++) if (S.tw[i] >= 40) vline(X(i) - sp / 2, 0, mainB, "rgba(255,255,255,.13)", hair, [f(2), f(4)]);      // a new session
     if (heatOn && !S.log) { const Hm = S.heat, img = this.heatImage(Hm), a = clamp(i0, 0, img.width - 1), b = clamp(i1, 0, img.width - 1);      // volume (or resting size) by time and price
       if (b >= a) { const dx0 = Math.round(X(a) - sp / 2), dx1 = Math.round(X(b) + sp / 2), dy0 = Math.round(Y(Hm.lo + Hm.n * Hm.step)), dy1 = Math.round(Y(Hm.lo)); ctx.imageSmoothingEnabled = false; ctx.drawImage(img, a, 0, b - a + 1, Hm.n, dx0, dy0, Math.max(1, dx1 - dx0), Math.max(1, dy1 - dy0));
-        if (b === img.width - 1 && dx1 < plotR) { ctx.globalAlpha = 0.5; ctx.drawImage(img, b, 0, 1, Hm.n, dx1, dy0, plotR - dx1, Math.max(1, dy1 - dy0)); ctx.globalAlpha = 1; }      // the latest column runs on to the right edge, dimmer: it is what price meets next
+        if (Hm.runOn !== false && b === img.width - 1 && dx1 < plotR) { ctx.globalAlpha = 0.5; ctx.drawImage(img, b, 0, 1, Hm.n, dx1, dy0, plotR - dx1, Math.max(1, dy1 - dy0)); ctx.globalAlpha = 1; }      // the latest column runs on to the right edge, dimmer: it is what price meets next
         ctx.imageSmoothingEnabled = true; } }
     for (const z of S.zones) if (this.on(z)) { const y0 = Math.round(Y(z.hi)), y1 = Math.round(Y(z.lo)); ctx.fillStyle = alpha(z.c, z.a ?? 0.06); ctx.fillRect(plotL, y0, plotW, Math.max(1, y1 - y0)); }
     if (sprof) { const st = sprof.step, cA = "#5B8FD9", cP = T.amber; ctx.textBaseline = "middle";      // one volume profile a session: rows of volume at price, the value area brighter, the busiest price (POC) in amber
@@ -338,12 +343,12 @@ class Chart {
         ctx.fillStyle = alpha(T.up, al); ctx.fillRect(x0 + hair, ya, wb, h); ctx.fillStyle = alpha(T.dn, al); ctx.fillRect(x0 + hair + wb, ya, w - wb, h); }
       ctx.restore(); vline(x0, 0, mainB, T.line);
       for (const o of LV) if (o.L.x0 == null) hline(o.y, plotR, scaleL, alpha(o.L.c, 0.5), hair, o.L.dash ? [f(5), f(4)] : null); }
-    if (cob && cob.rows.length) { const x0 = plotR, wMax = profW - f(12), mx = Math.max(...cob.rows.map((r) => r.q), 1), rows = cob.rows.map((r) => ({ ...r, y: Math.round(Y(r.p)) })).filter((r) => r.y >= 0 && r.y <= mainB).sort((a, b) => a.y - b.y);      // the book now: one bar a price level, offers in red above bids in green
+    if (cob && cob.rows.length) { const x0 = plotR, wMax = profW - f(12), mx = Math.max(...cob.rows.filter((r) => !r.dim).map((r) => r.q), 1), rows = cob.rows.map((r) => ({ ...r, y: Math.round(Y(r.p)) })).filter((r) => r.y >= 0 && r.y <= mainB).sort((a, b) => a.y - b.y);      // the book now: one bar a price level, offers in red above bids in green; a size last seen outside the live levels is drawn faint
       ctx.save(); ctx.beginPath(); ctx.rect(x0, 0, profW, mainB); ctx.clip(); ctx.fillStyle = "rgba(0,0,0,.2)"; ctx.fillRect(x0, 0, profW, mainB);
-      let gapY = Infinity; for (let k = 1; k < rows.length; k++) gapY = Math.min(gapY, rows[k].y - rows[k - 1].y); const rh = clamp(Math.floor((isFinite(gapY) ? gapY : f(12)) - hair), f(2), f(15));
-      ctx.font = font(10, 600); ctx.textAlign = "right";
-      for (const r of rows) { const w = Math.max(hair, Math.round((r.q / mx) * wMax)); ctx.fillStyle = alpha(r.side > 0 ? T.up : T.dn, 0.62); ctx.fillRect(x0 + hair, r.y - Math.floor(rh / 2), w, rh); }
-      if (rh >= f(10)) for (const r of rows) { ctx.fillStyle = T.tx; ctx.fillText(tiny(r.q), scaleL - f(5), r.y + hair / 2); }
+      let gapY = Infinity; for (let k = 1; k < rows.length; k++) if (rows[k].y > rows[k - 1].y) gapY = Math.min(gapY, rows[k].y - rows[k - 1].y); const rh = clamp(Math.floor((isFinite(gapY) ? gapY : f(12)) - hair), f(2), f(15));
+      for (const r of rows) { const w = Math.max(hair, Math.round(Math.min(1, r.q / mx) * wMax)); ctx.fillStyle = alpha(r.side > 0 ? T.up : T.dn, r.dim ? 0.2 : 0.62); ctx.fillRect(x0 + hair, r.y - Math.floor(rh / 2), w, rh); }
+      ctx.font = font(10, 600); ctx.textAlign = "right"; const used = [f(11)], need = f(11.5);      // the sizes as numbers: the largest first, and never one on top of another, so the big levels are always readable
+      for (const r of rows.filter((r) => !r.dim).sort((a, b) => b.q - a.q)) { if (used.some((y) => Math.abs(y - r.y) < need)) continue; used.push(r.y); ctx.fillStyle = "#EEF2F8"; ctx.fillText(tiny(r.q), scaleL - f(5), r.y + hair / 2); }
       ctx.font = font(10, 500); ctx.textAlign = "left"; ctx.fillStyle = T.tx3; ctx.fillText(cob.n || "Book", x0 + f(7), f(11));
       ctx.restore(); vline(x0, 0, mainB, T.line); }
 
@@ -399,7 +404,7 @@ class Chart {
     const S = this.spec, G = this.G, out = [], fm = S.fmt; if (!G) return out; const y = hov && hov.y != null && hov.y < G.mainB ? hov.y : null, p = y != null ? G.inv(y) : null;
     if (y != null && G.LV) { const near = G.LV.map((o) => [Math.abs(o.y - y), o.L]).filter((x) => x[0] <= G.f(5)).sort((a, b) => a[0] - b[0] || (b[1].pri || 0) - (a[1].pri || 0)).slice(0, 2); for (const [, x] of near) out.push(`${x.n || "Level"} ${fm(x.p)}${x.tip ? ": " + x.tip : ""}`); }
     if (p != null && S.fp && !this.hidden.has("fp")) { const b = S.fp.bars[i], st = S.fp.step, k = b ? Math.floor((p - b.lo) / st) : -1; if (b && k >= 0 && k < b.n && b.b[k] + b.s[k] > 0) out.push(`${fm(b.lo + k * st)} to ${fm(b.lo + (k + 1) * st)}: ${qtyShort(b.s[k])} sold × ${qtyShort(b.b[k])} bought${b.rec ? " (recorded)" : S.fp.est === false ? "" : " (estimated)"}${k === b.poc ? ", the bar's busiest price" : ""}`); }
-    if (p != null && S.heat && S.heat.say && this.on(S.heat)) { const Hm = S.heat, k = Math.floor((p - Hm.lo) / Hm.step), val = k >= 0 && k < Hm.n ? Hm.v[i * Hm.n + k] : 0; if (val > 0) out.push(Hm.say(val, fm(Hm.lo + (k + 0.5) * Hm.step))); }
+    if (p != null && S.heat && S.heat.say && this.on(S.heat)) { const Hm = S.heat, k = Math.floor((p - Hm.lo) / Hm.step), val = k >= 0 && k < Hm.n && i >= 0 ? Hm.v[i * Hm.n + k] : 0; if (val) out.push(Hm.say(Math.abs(val), fm(Hm.lo + (k + 0.5) * Hm.step), val < 0)); }
     if (p != null && G.prof) { const pr = G.prof, k = Math.floor((p - pr.lo) / pr.step); if (k >= 0 && k < pr.vol.length && pr.vol[k] > 0) out.push(`${pr.name || "Profile"} at ${fm(pr.lo + (k + 0.5) * pr.step)}: ${qtyShort(pr.vol[k])} shares, ${Math.round(clamp(0.5 + (pr.del ? pr.del[k] : 0) / (2 * pr.vol[k]), 0, 1) * 100)}% estimated buying`); }
     if (S.tpo && this.on(S.tpo) && !out.length) { const g = S.tpo.days.find((q) => i >= q.a && i <= q.b); if (g) out.push(g.tip); }
     if (S.sprof && this.on(S.sprof) && !out.length) { const g = S.sprof.list.find((q) => i >= q.a && i <= q.b); if (g) out.push(`${g.name}: POC ${fm(g.pocP)}, value ${fm(g.valP)} to ${fm(g.vahP)}, ${qtyShort(g.tot)} shares, estimated delta ${qtyShort(g.delta)}${g.naked ? ", POC not traded since" : ""}`); }
@@ -434,7 +439,7 @@ class Chart {
   setHover(h) { const a = this.hover; if (!h && !a) return; if (a && h && a.i === h.i && a.y === h.y) return; this.hover = h; this.over(); this.legend(); }
   canPan() { const S = this.spec; return S.pan !== "zoom" || this.zoomed(); }
   zoomed() { const S = this.spec; return !!this.view && this.view.n < S.N + S.off - 0.01 && !S.candles; }
-  fix() { const S = this.spec, v = this.view, mn = Math.min(S.N, 6), mx = Math.max(mn, S.pan === "zoom" ? S.N + S.off : S.N + 2 * S.off + 4); v.n = clamp(v.n, mn, mx);
+  fix() { const S = this.spec, v = this.view, mn = Math.min(S.N, 6), mx = Math.max(mn, S.pan === "zoom" ? S.N + S.off : S.N + 2 * S.off + 4, S.fixed ? S.viewN + S.off : 0); v.n = clamp(v.n, mn, mx);
     if (S.pan === "zoom") v.a = clamp(v.a, 0, Math.max(0, S.N + S.off - v.n)); else v.a = clamp(v.a, Math.min(4, S.N) - v.n, S.N - Math.min(4, S.N)); }
   zoom(k, x) { const G = this.G, v = this.view; if (!G) return; this.touched = true; const fx = clamp((x - G.plotL) / G.plotW, 0, 1), idx = v.a + fx * v.n; v.n *= k; this.fix(); v.a = idx - fx * v.n; this.fix(); this.redraw(); }
   reset() { this.view = null; this.touched = false; this.sticky = false; this.hover = null; this.lgKey = ""; this.redraw(); }

@@ -2,7 +2,15 @@
 // Honest limits: Angel One gives candles and a five-level book, not the trade tape. VWAP and the volume profile are exact to the candle size used.
 // "Delta" and "big volume" are ESTIMATES from candles: a bar's volume is split into buying and selling by where it closed in its range.
 const sum = (a) => a.reduce((x, y) => x + y, 0);
-export const CFG = { va: 0.7 };                             // stage 54: the share of volume that makes the value area (the page sets it from the reader's choice)
+export const CFG = { va: 0.7 };
+export function valueArea(x, poc, share = CFG.va) {
+  // The textbook method (Dalton, Mind Over Markets, appendix 1): start at the busiest row, add up the two rows above it and the two rows below it,
+  // take the heavier pair into the value area, and repeat until the share is inside. Pairs go in whole, so the area holds at least the share. A tie goes up.
+  const n = x.length, tot = sum(x), need = share * tot; let a = poc, z = poc, acc = x[poc] || 0;
+  while (acc < need && (a > 0 || z < n - 1)) { const up = z < n - 1 ? x[z + 1] + (z + 2 < n ? x[z + 2] : 0) : -1, dn = a > 0 ? x[a - 1] + (a - 2 >= 0 ? x[a - 2] : 0) : -1;
+    if (up >= dn) { z++; acc += x[z]; if (z < n - 1) { z++; acc += x[z]; } } else { a--; acc += x[a]; if (a > 0) { a--; acc += x[a]; } } }
+  return [a, z];
+}                             // stage 54: the share of volume that makes the value area (the page sets it from the reader's choice)
 const day = (t) => t.slice(0, 10), hm = (t) => t.slice(11, 16);
 export const TF = { "5m": { fine: "ONE_MINUTE", days: 5, mins: 5, label: "5 minutes · last 5 days" }, "15m": { fine: "ONE_MINUTE", days: 12, mins: 15, label: "15 minutes · last 12 days" },
   "1h": { fine: "FIFTEEN_MINUTE", days: 60, mins: 60, label: "1 hour · last 60 days" }, "1D": { fine: "ONE_HOUR", days: 250, mins: 0, label: "Daily · last 250 days" } };
@@ -42,8 +50,7 @@ export function profile(F, i0 = 0, i1 = F.t.length - 1, bins = 48) {
     for (let k = a; k <= b; k++) { vol[k] += F.v[i] / n; del[k] += dl[i] / n; } }
   const tot = sum(vol); if (!(tot > 0)) return null;
   let poc = 0; vol.forEach((v, k) => { if (v > vol[poc]) poc = k; });
-  let a = poc, b = poc, acc = vol[poc];                      // the value area: grow from the busiest price until 70% of the volume is inside
-  while (acc < CFG.va * tot && (a > 0 || b < bins - 1)) { const dn = a > 0 ? vol[a - 1] : -1, up = b < bins - 1 ? vol[b + 1] : -1; if (up >= dn) { b++; acc += vol[b]; } else { a--; acc += vol[a]; } }
+  const [a, b] = valueArea(vol, poc);                         // the value area: the classic two-rows-at-a-time method
   const mean = tot / bins, mid = (k) => lo + (k + 0.5) * step, thin = [];
   for (let k = 1; k < bins - 1; k++) if (vol[k] < 0.3 * mean && k > a && k < b) thin.push(mid(k));
   return { lo, hi, step, bins, vol, del, tot, poc: mid(poc), pocK: poc, vah: lo + (b + 1) * step, val: lo + a * step, thin, delta: sum(del) };
@@ -119,7 +126,7 @@ export function sprofiles(F, B, by = "day", rows = 26) {
     for (let j = g.a; j <= g.b; j++) { for (let i = B.from[j]; i <= B.to[j]; i++) { const a = Math.min(n - 1, Math.max(0, Math.floor((F.l[i] - lo) / step))), z = Math.min(n - 1, Math.max(0, Math.floor((F.h[i] - lo) / step))), w = F.v[i] / (z - a + 1), dw = dl[i] / (z - a + 1); for (let k = a; k <= z; k++) { vol[k] += w; del[k] += dw; if (vol[k] > vol[pk]) pk = k; } }
       dpoc[j] = lo + (pk + 0.5) * step; }
     const tot = sum(vol); if (!(tot > 0)) continue; let poc = 0; const mid = (n - 1) / 2; vol.forEach((x, k) => { if (x > vol[poc] * (1 + 1e-9) || (x >= vol[poc] * (1 - 1e-9) && Math.abs(k - mid) < Math.abs(poc - mid))) poc = k; });      // equal rows: the one nearest the middle of the range
-    let va0 = poc, va1 = poc, acc = vol[poc]; while (acc < CFG.va * tot && (va0 > 0 || va1 < n - 1)) { const dn = va0 > 0 ? vol[va0 - 1] : -1, up = va1 < n - 1 ? vol[va1 + 1] : -1; if (up >= dn) { va1++; acc += vol[va1]; } else { va0--; acc += vol[va0]; } }
+    const [va0, va1] = valueArea(vol, poc);
     const pocP = lo + (poc + 0.5) * step; let ext = N - 1, naked = g.b < N - 1; for (let j = g.b + 1; j < N; j++) if (B.l[j] <= pocP && B.h[j] >= pocP) { ext = j; naked = false; break; }
     const t0 = B.t[g.a], d0 = new Date(t0.slice(0, 10) + "T00:00:00Z"), name = by === "month" ? `${MON3[+t0.slice(5, 7) - 1]} ${t0.slice(0, 4)}` : by === "week" ? `Week of ${+g.k.slice(8)} ${MON3[+g.k.slice(5, 7) - 1]}` : `${DOW3[d0.getUTCDay()]} ${+t0.slice(8, 10)} ${MON3[+t0.slice(5, 7) - 1]}`;
     list.push({ k: g.k, name, a: g.a, b: g.b, lo, n, vol, del, poc, va0, va1, tot, delta: sum(del), max: vol[poc], pocP, vahP: lo + (va1 + 1) * step, valP: lo + va0 * step, hi: h, low: l, naked, ext, open: g.b === N - 1 }); }
@@ -137,7 +144,7 @@ export function tpo(F, per = 30, rows = 30) {
     const ib = Math.max(1, Math.round(60 / per)); let ibLo = Infinity, ibHi = -Infinity;
     for (const [j, [pl, ph]] of [...P.entries()].sort((x, y) => x[0] - y[0])) { const ch = L[j % 26]; for (let k = K(pl); k <= K(ph - 1e-9 > pl ? ph - 1e-9 : ph); k++) if (!row[k].includes(ch)) row[k] += ch; if (j < ib) { ibLo = Math.min(ibLo, pl); ibHi = Math.max(ibHi, ph); } }
     const cnt = row.map((x) => x.length), tot = sum(cnt), mid = (n - 1) / 2; let poc = 0; cnt.forEach((x, k) => { if (x > cnt[poc] || (x === cnt[poc] && Math.abs(k - mid) < Math.abs(poc - mid))) poc = k; });
-    let va0 = poc, va1 = poc, acc = cnt[poc]; while (acc < CFG.va * tot && (va0 > 0 || va1 < n - 1)) { const dn = va0 > 0 ? cnt[va0 - 1] : -1, up = va1 < n - 1 ? cnt[va1 + 1] : -1; if (up >= dn) { va1++; acc += cnt[va1]; } else { va0--; acc += cnt[va0]; } }
+    const [va0, va1] = valueArea(cnt, poc);
     const singles = []; for (let k = 1; k < n - 1; k++) if (cnt[k] === 1) singles.push(k);
     const d0 = new Date(F.t[a].slice(0, 10) + "T00:00:00Z");
     out.push({ day: day(F.t[a]), name: `${DOW3[d0.getUTCDay()]} ${+F.t[a].slice(8, 10)} ${MON3[+F.t[a].slice(5, 7) - 1]}`, i0: a, i1: b, lo, n, row, cnt, tot, poc, va0, va1, pocP: lo + (poc + 0.5) * step, vahP: lo + (va1 + 1) * step, valP: lo + va0 * step, hi: h, low: l,
@@ -180,7 +187,7 @@ function fpBar(lo, m, b, s, ratio) {                       // one footprint bar 
   let poc = 0; const tot = b.map((x, k) => x + s[k]); tot.forEach((x, k) => { if (x > tot[poc]) poc = k; }); const floor = 0.04 * sum(tot), ib = [], is = [];
   for (let k = 0; k < m; k++) { if (k > 0 && b[k] >= ratio * s[k - 1] && b[k] > floor) ib.push(k); if (k < m - 1 && s[k] >= ratio * b[k + 1] && s[k] > floor) is.push(k); }      // diagonal: buyers lifting at a price against sellers hitting one step lower
   const run = (a) => { let best = 0, cur = 0; a.forEach((k, i) => { cur = i && k === a[i - 1] + 1 ? cur + 1 : 1; best = Math.max(best, cur); }); return best; };
-  let va0 = poc, va1 = poc, acc = tot[poc]; const all = sum(tot); while (acc < CFG.va * all && (va0 > 0 || va1 < m - 1)) { const dn = va0 > 0 ? tot[va0 - 1] : -1, up = va1 < m - 1 ? tot[va1 + 1] : -1; if (up >= dn) { va1++; acc += tot[va1]; } else { va0--; acc += tot[va0]; } }
+  const all = sum(tot), [va0, va1] = valueArea(tot, poc);
   const runs = (a) => { const out = []; let st = null; a.forEach((k, i) => { if (i && k === a[i - 1] + 1) return; if (st != null && a[i - 1] - st >= 2) out.push([st, a[i - 1]]); st = k; }); if (st != null && a.length && a[a.length - 1] - st >= 2) out.push([st, a[a.length - 1]]); return out; };      // three or more imbalances on neighbouring prices: a stacked imbalance
   return { lo, n: m, b, s, poc, ib, is, va0, va1, stackB: run(ib) >= 3, stackS: run(is) >= 3, runB: runs(ib), runS: runs(is), delta: sum(b) - sum(s), vol: all };
 }
@@ -291,21 +298,28 @@ export function tapeRead(R, win = 20) {                      // the running delt
     if (p.ask != null && p.bid != null && z.dv > 0 && mdv > 0 && z.dv >= 3 * mdv) { const tk = Math.abs(z.ltp - p.ltp), sp = Math.max(p.ask - p.bid, 1e-9); if (tk >= 4 * sp) ev.push({ i, k: "SWEEP", side: z.ltp > p.ltp ? "up" : "dn", p: z.ltp, d: `${z.dv.toLocaleString("en-IN")} traded as price moved ${f(tk)} in one sample: a sweep through several levels` }); } }
   return { cvd, buy, sell, mdv, big, ev: ev.slice(-16), lv };
 }
-export function tapeGrid(R, cap = 220) {
-  // The recorded book as a time-by-price grid of resting size. The feed shows five levels a side. When price moves away from a level, the size last
-  // seen there is kept (drawn dimmer, because it is no longer confirmed) until that price comes back into the window or trades. So the map widens through the day.
-  let lo = Infinity, hi = -Infinity, gap = Infinity; for (const r of R) { for (const side of [r.b, r.s]) for (let k = 0; k < side.length; k++) { lo = Math.min(lo, side[k][0]); hi = Math.max(hi, side[k][0]); if (k) { const g = Math.abs(side[k][0] - side[k - 1][0]); if (g > 1e-9) gap = Math.min(gap, g); } } lo = Math.min(lo, r.ltp); hi = Math.max(hi, r.ltp); }
-  if (!(hi > lo) || !isFinite(gap)) return null; let step = +gap.toFixed(4); while ((hi - lo) / step > cap) step *= 2;
-  const n = Math.floor((hi - lo) / step + 1e-6) + 1, K = (p) => Math.min(n - 1, Math.max(0, Math.round((p - lo) / step))), v = new Float32Array(R.length * n), cur = new Float32Array(n), sd = new Int8Array(n), keep = Math.pow(0.5, 1 / 100); let seen = 0;
-  R.forEach((r, i) => { const all = [...r.b.map((x) => [K(x[0]), x[1], 1]), ...r.s.map((x) => [K(x[0]), x[1], -1])]; if (!all.length) { for (let k = 0; k < n; k++) v[i * n + k] = cur[k] * 0.5; return; }
-    let k0 = n, k1 = -1; for (const [k] of all) { if (k < k0) k0 = k; if (k > k1) k1 = k; }
-    for (let k = k0; k <= k1; k++) cur[k] = 0;                // inside the window the feed is the truth: a price it no longer lists has no orders
-    for (let k = 0; k < n; k++) if ((k < k0 || k > k1) && cur[k] > 0) cur[k] *= keep;      // a remembered size fades as it ages: it halves about every five minutes
-    for (const [k, q, side] of all) { cur[k] += q; sd[k] = side; }
+export function tapeGrid(R, o = {}) {
+  // The recorded book as a time-by-price grid of resting size, the way a liquidity heatmap is built: one cell per price row per sample.
+  // The feed shows five levels a side. A positive cell is a size the feed showed in that sample. When price moves away, the size last seen at a level
+  // is kept as a NEGATIVE cell (remembered, not confirmed) until price comes back to it, trades through it, or `ttl` samples pass.
+  // Row size: the usual gap between two neighbouring levels of this share's book, so the five levels a side form one band instead of scattered stripes.
+  const cap = o.cap || 240, win = o.win || 300, ttl = o.ttl || 400; let lo = Infinity, hi = -Infinity, tick = Infinity; const gaps = [];
+  for (const r of R) { for (const side of [r.b, r.s]) for (let k = 0; k < side.length; k++) { const p = side[k][0]; if (p < lo) lo = p; if (p > hi) hi = p; if (k) { const g = Math.abs(p - side[k - 1][0]); if (g > 1e-9) { if (g < tick) tick = g; gaps.push(g); } } } if (r.ltp < lo) lo = r.ltp; if (r.ltp > hi) hi = r.ltp; }
+  if (!(hi > lo) || !isFinite(tick)) return null; tick = +tick.toFixed(4);
+  const mg = med(gaps) || tick, mult = [100, 50, 20, 10, 5, 2, 1].find((m) => m * tick <= mg * 1.001) || 1; let step = +(mult * tick).toFixed(4); while ((hi - lo) / step > cap) step *= 2;
+  const base = Math.round(lo / step) * step, n = Math.round((hi - base) / step) + 2, K = (p) => Math.min(n - 1, Math.max(0, Math.round((p - base) / step))), N = R.length, v = new Float32Array(N * n), cur = new Float32Array(n), at = new Int32Array(n); let seen = 0, k0 = n, k1 = -1;
+  R.forEach((r, i) => { const all = [...r.b, ...r.s].map((x) => [K(x[0]), x[1]]);
+    if (all.length) { k0 = n; k1 = -1; for (const [k] of all) { if (k < k0) k0 = k; if (k > k1) k1 = k; }
+      for (let k = k0; k <= k1; k++) cur[k] = 0;              // inside the five-level window the feed is the truth: a row it no longer lists holds no orders
+      for (const [k, q] of all) { cur[k] += q; at[k] = i; } }
     if (i) { const p = R[i - 1], a = K(Math.min(p.ltp, r.ltp)), z = K(Math.max(p.ltp, r.ltp)); for (let k = a; k <= z; k++) if (k < k0 || k > k1) cur[k] = 0; }      // price traded through a remembered level: it is gone
-    for (let k = 0; k < n; k++) { const x = cur[k]; if (x > 0) { v[i * n + k] = k >= k0 && k <= k1 ? x : x * 0.5; if (k < k0 || k > k1) seen++; } } });
-  const nz = Array.from(v).filter((x) => x > 0).sort((x, y) => x - y), last = R[R.length - 1], cob = last ? [...last.s.map((x) => ({ p: x[0], q: x[1], side: -1 })), ...last.b.map((x) => ({ p: x[0], q: x[1], side: 1 }))] : [];
-  return { lo: lo - step / 2, step, n, v, max: nz[nz.length - 1] || 1, ref: nz[Math.floor(nz.length * 0.97)] || 1, q: heatCuts(nz, 2.6), cob, seen };
+    for (let k = 0; k < n; k++) { const x = cur[k]; if (!(x > 0)) continue; const live = all.length && k >= k0 && k <= k1; if (!live && i - at[k] > ttl) { cur[k] = 0; continue; } v[i * n + k] = live ? x : -x; if (!live) seen++; } });
+  // The contrast scale, set from the sizes the feed showed lately (the last `win` samples): the brightest colour starts a little above the size that only
+  // about 3 in 100 live cells reach. So an ordinary level is dark blue, and only the unusually large ones light up - whatever the share's usual size is.
+  const recent = []; for (let i = Math.max(0, N - win); i < N; i++) for (let k = 0; k < n; k++) { const x = v[i * n + k]; if (x > 0) recent.push(x); } recent.sort((x, y) => x - y);
+  const top = recent.length ? recent[Math.min(recent.length - 1, Math.floor(recent.length * 0.97))] / 0.6 : 1, last = R[N - 1], cob = last ? [...last.s.map((x) => ({ p: x[0], q: x[1], side: -1 })), ...last.b.map((x) => ({ p: x[0], q: x[1], side: 1 }))] : [];
+  if (last && k1 >= 0) for (let k = 0; k < n; k++) if ((k < k0 || k > k1) && cur[k] > 0) cob.push({ p: base + k * step, q: cur[k], side: k < k0 ? 1 : -1, dim: true });      // sizes last seen outside the window, as on a depth ladder
+  return { lo: base - step / 2, step, n, v, cut: [0, top], top, cob, seen, tick, rows: mult };
 }
 
 // ── levels every NSE share has, options or not (stage 52) ──
