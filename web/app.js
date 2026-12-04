@@ -202,7 +202,7 @@ function renderShell() {
     <div id="msearch"></div><main id="main"></main>
     <nav class="nav"><a class="brand only-d" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
       ${NAVG.map(([g, keys]) => (g ? `<div class="navg">${g}</div>` : "") + keys.filter((k) => k !== "portfolio" || isAdmin()).map((k) => { const [, n, d, mob] = TABS.find((t) => t[0] === k); return `<a href="#/${k}" data-tab="${k}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`; }).join("")).join("")}
-      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 60</div></nav></div>`;
+      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 61</div></nav></div>`;
 }
 function paint() {
   const main = $("#main"); if (!main || !S.me) return;

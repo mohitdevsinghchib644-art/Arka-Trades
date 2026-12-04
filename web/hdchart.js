@@ -82,9 +82,9 @@ function norm(s) {
   const lines = (s.lines || []).map((L, k) => ({ w: 1.5, ...L, id: L.id || "l" + k, c: colr(L.c) }));
   return { N, T, mode, tw: weights(T, mode), candles: C, vol: s.vol || null, lines, bars: s.bars ? { ...s.bars, c: colr(s.bars.c) } : null,
     levels: (s.levels || []).filter((L) => fin(L.p)).map((L) => ({ ...L, c: colr(L.c) })), zones: (s.zones || []).filter((z) => fin(z.lo) && fin(z.hi)).map((z) => ({ ...z, c: colr(z.c) })),
-    marks: (s.marks || []).filter((m) => m.i >= 0 && m.i < N).map((m) => ({ ...m, c: colr(m.c) })), profile: s.profile || null, panes: s.panes || [], xbands: s.xbands || [], heat: s.heat || null, fp: s.fp || null, sprof: s.sprof || null, cob: s.cob || null, tpo: s.tpo || null, hide: s.hide || [], style: s.style || "candles", dark: !!s.dark,
+    marks: (s.marks || []).filter((m) => m.i >= 0 && m.i < N).map((m) => ({ ...m, c: colr(m.c) })), profile: s.profile || null, panes: s.panes || [], xbands: s.xbands || [], rolls: (s.rolls || []).filter((r) => r.i > 0 && r.i < N), heat: s.heat || null, fp: s.fp || null, sprof: s.sprof || null, cob: s.cob || null, tpo: s.tpo || null, hide: s.hide || [], style: s.style || "candles", dark: !!s.dark,
     fmt: s.fmt || ((v) => inr(v, 2)), log: !!s.log, off: s.off ?? (C ? 3 : 0), pan: s.pan || (C ? "free" : "zoom"), wheel: s.wheel || (C ? "free" : "ctrl"), tools: s.tools ?? !!C, big: s.big ?? !!C,
-    h: s.h || 300, hm: s.hm || s.h || 240, title: s.title || "", sub: s.sub || "", hint: s.hint || "", chips: s.chips || [], extra: s.extra || null, kind: s.kind || "", viewN: s.view || 0, fixed: !!s.fixed, last: s.last ?? !!C, label: s.label || "",
+    h: s.h || 300, hm: s.hm || s.h || 240, title: s.title || "", sub: s.sub || "", hint: s.hint || "", chips: s.chips || [], extra: s.extra || null, kind: s.kind || "", viewN: s.view || 0, fixed: !!s.fixed, unit: s.unit ?? " shares", last: s.last ?? !!C, label: s.label || "",
     ident: `${mode}|${C ? 1 : 0}|${s.style || ""}|${s.fp ? "fp" : ""}${s.sprof ? "sp" : ""}${s.tpo ? "tpo" : ""}${s.heat ? "h" : ""}|${lines.map((L) => L.id).join(",")}` };
 }
 const height = (S) => (small() ? S.hm : S.h);
@@ -226,6 +226,8 @@ class Chart {
 
     // ── main pane ──
     ctx.save(); ctx.beginPath(); ctx.rect(plotL, 0, plotW, mainB); ctx.clip();
+    if (!this.hidden.has("roll")) for (const r of S.rolls) { const x = Math.round(X(r.i) - sp / 2); if (x < plotL || x > plotR) continue; vline(x, 0, mainB, "rgba(255,206,92,.5)", hair, [f(3), f(4)]);      // stage 60: where a joined futures series switches to the next contract
+      if (r.n && sp * (S.N > 1 ? 1 : 0) >= 0) { ctx.font = font(9.5, 600); ctx.textAlign = "left"; ctx.fillStyle = "rgba(255,206,92,.85)"; ctx.fillText(r.n, x + f(3), mainB - f(8)); } }
     for (const [a, b, c] of S.xbands) { const x0 = Math.round(X(a) - sp / 2), x1 = Math.round(X(b) + sp / 2); if (x1 < plotL || x0 > plotR) continue; ctx.fillStyle = alpha(colr(c), 0.12); ctx.fillRect(x0, 0, Math.max(1, x1 - x0), mainB); }
     ticks.forEach((t) => hline(Y(t), plotL, plotR, "rgba(255,255,255,.05)"));
     tt.forEach((t) => vline(t.x, 0, mainB, "rgba(255,255,255,.035)"));
@@ -403,13 +405,13 @@ class Chart {
   }
 
   under(i, hov) {                                            // in words, what is under the pointer: a level, a footprint cell, a heat cell, the profile row, the session
-    const S = this.spec, G = this.G, out = [], fm = S.fmt; if (!G) return out; const y = hov && hov.y != null && hov.y < G.mainB ? hov.y : null, p = y != null ? G.inv(y) : null;
+    const S = this.spec, G = this.G, out = [], fm = S.fmt; if (!G) return out; const rl = S.rolls.find((r) => r.i === i); if (rl && rl.tip && !this.hidden.has("roll")) out.push(rl.tip); const y = hov && hov.y != null && hov.y < G.mainB ? hov.y : null, p = y != null ? G.inv(y) : null;
     if (y != null && G.LV) { const near = G.LV.map((o) => [Math.abs(o.y - y), o.L]).filter((x) => x[0] <= G.f(5)).sort((a, b) => a[0] - b[0] || (b[1].pri || 0) - (a[1].pri || 0)).slice(0, 2); for (const [, x] of near) out.push(`${x.n || "Level"} ${fm(x.p)}${x.tip ? ": " + x.tip : ""}`); }
     if (p != null && S.fp && !this.hidden.has("fp")) { const b = S.fp.bars[i], st = S.fp.step, k = b ? Math.floor((p - b.lo) / st) : -1; if (b && k >= 0 && k < b.n && b.b[k] + b.s[k] > 0) out.push(`${fm(b.lo + k * st)} to ${fm(b.lo + (k + 1) * st)}: ${qtyShort(b.s[k])} sold × ${qtyShort(b.b[k])} bought${b.rec ? " (recorded)" : S.fp.est === false ? "" : " (estimated)"}${k === b.poc ? ", the bar's busiest price" : ""}`); }
     if (p != null && S.heat && S.heat.say && this.on(S.heat)) { const Hm = S.heat, k = Math.floor((p - Hm.lo) / Hm.step), val = k >= 0 && k < Hm.n && i >= 0 ? Hm.v[i * Hm.n + k] : 0; if (val) out.push(Hm.say(Math.abs(val), fm(Hm.lo + (k + 0.5) * Hm.step), val < 0)); }
-    if (p != null && G.prof) { const pr = G.prof, k = Math.floor((p - pr.lo) / pr.step); if (k >= 0 && k < pr.vol.length && pr.vol[k] > 0) out.push(`${pr.name || "Profile"} at ${fm(pr.lo + (k + 0.5) * pr.step)}: ${qtyShort(pr.vol[k])} shares, ${Math.round(clamp(0.5 + (pr.del ? pr.del[k] : 0) / (2 * pr.vol[k]), 0, 1) * 100)}% estimated buying`); }
+    if (p != null && G.prof) { const pr = G.prof, k = Math.floor((p - pr.lo) / pr.step); if (k >= 0 && k < pr.vol.length && pr.vol[k] > 0) out.push(`${pr.name || "Profile"} at ${fm(pr.lo + (k + 0.5) * pr.step)}: ${qtyShort(pr.vol[k])}${S.unit}, ${Math.round(clamp(0.5 + (pr.del ? pr.del[k] : 0) / (2 * pr.vol[k]), 0, 1) * 100)}% estimated buying`); }
     if (S.tpo && this.on(S.tpo) && !out.length) { const g = S.tpo.days.find((q) => i >= q.a && i <= q.b); if (g) out.push(g.tip); }
-    if (S.sprof && this.on(S.sprof) && !out.length) { const g = S.sprof.list.find((q) => i >= q.a && i <= q.b); if (g) out.push(`${g.name}: POC ${fm(g.pocP)}, value ${fm(g.valP)} to ${fm(g.vahP)}, ${qtyShort(g.tot)} shares, estimated delta ${qtyShort(g.delta)}${g.naked ? ", POC not traded since" : ""}`); }
+    if (S.sprof && this.on(S.sprof) && !out.length) { const g = S.sprof.list.find((q) => i >= q.a && i <= q.b); if (g) out.push(`${g.name}: POC ${fm(g.pocP)}, value ${fm(g.valP)} to ${fm(g.vahP)}, ${qtyShort(g.tot)}${S.unit}, estimated delta ${qtyShort(g.delta)}${g.naked ? ", POC not traded since" : ""}`); }
     return out;
   }
 

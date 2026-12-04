@@ -371,4 +371,16 @@ export function dealRows(rows, sym) {                        // reported bulk an
   return [...by.values()].map((g) => ({ day: g.day, side: g.side, kind: g.kind, qty: g.qty, price: g.val / g.qty, cr: g.cr, who: [...g.who.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]) })).sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.cr - a.cr));
 }
 export function dealLevels(R, max = 3) { return R.slice().sort((a, b) => b.cr - a.cr).slice(0, max).map((x, i) => lv("deal" + i, `${x.kind} ${x.side}`, x.price, "deal", `${x.kind.toLowerCase()} deal of ${x.day.slice(8)}/${x.day.slice(5, 7)}: ${x.who[0] || "a reported party"}${x.who.length > 1 ? ` and ${x.who.length - 1} more` : ""} ${x.side === "buy" ? "bought" : "sold"} ₹${x.cr.toFixed(1)} Cr at an average of ${inr2(x.price)}`)); }
-export function bandLevels(q) { return q && q.upper > 0 && q.lower > 0 ? [lv("ucl", "Upper circuit", q.upper, "band", "today's price band ceiling: the exchange accepts no trade above it"), lv("lcl", "Lower circuit", q.lower, "band", "today's price band floor: the exchange accepts no trade below it")] : []; }
+export function rolls(days) {
+  // Stage 60. The monthly index futures of NSE expire on the last Tuesday of the month, or on the trading day before it when that Tuesday is a holiday
+  // (rule in force since September 2025; Thursday before that, so earlier months get no mark). days: the sorted trading days in the data, "YYYY-MM-DD".
+  // Returns [{ exp, next }]: the expiry day, and the first trading day after it, when a series that joins each month's nearest contract switches.
+  const have = new Set(days), out = [], months = [...new Set(days.map((d) => d.slice(0, 7)))];
+  for (const m of months) { if (m < "2025-09") continue; const y = +m.slice(0, 4), mo = +m.slice(5, 7), last = new Date(Date.UTC(y, mo, 0)), back = (last.getUTCDay() - 2 + 7) % 7, tue = new Date(Date.UTC(y, mo - 1, last.getUTCDate() - back)).toISOString().slice(0, 10);
+    let exp = null; for (const d of days) if (d <= tue && d.slice(0, 7) === m) exp = d;      // that Tuesday, or the last trading day before it in the same month
+    if (!exp || (exp !== tue && have.has(tue))) continue; const next = days.find((d) => d > exp); if (next) out.push({ exp, next }); }
+  return out;
+}
+export function bandLevels(q, fut = false) { return q && q.upper > 0 && q.lower > 0 ? (fut      // a futures contract has an operating range, which NSE can widen during the day; a share has a fixed circuit
+  ? [lv("ucl", "Upper band", q.upper, "band", "today's operating range for this futures contract, top: NSE can widen it during the day"), lv("lcl", "Lower band", q.lower, "band", "today's operating range for this futures contract, bottom: NSE can widen it during the day")]
+  : [lv("ucl", "Upper circuit", q.upper, "band", "today's price band ceiling: the exchange accepts no trade above it"), lv("lcl", "Lower circuit", q.lower, "band", "today's price band floor: the exchange accepts no trade below it")]) : []; }
