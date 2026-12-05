@@ -228,7 +228,7 @@ function renderShell() {
     <nav class="nav"><a class="brand only-d" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
       ${NAVG.map(([g, keys]) => (g ? `<div class="navg">${g}</div>` : "") + keys.filter((k) => k !== "portfolio" || isAdmin()).map((k) => { const [, n, d, mob] = TABS.find((t) => t[0] === k); return `<a href="#/${k}" data-tab="${k}" data-tip="${n}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`; }).join("")).join("")}
       <button class="navx only-d" data-act="navmini" aria-label="Collapse or expand the side bar" title="Collapse or expand the side bar ( [ )"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span>Collapse</span><kbd>[</kbd></button>
-      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 64</div></nav></div>`;
+      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 65</div></nav></div>`;
 }
 function paint() {
   const main = $("#main"); if (!main || !S.me) return;
@@ -243,7 +243,7 @@ function paint() {
   if (!main.dataset.ae) { main.dataset.ae = "1"; main.addEventListener("animationend", (e) => { if (e.target === main) main.classList.remove("enter"); }); }
   paintStrip();
   const y = window.scrollY;
-  const newsSide = (S.tab === "home" || S.tab === "s" || S.tab === "watchlist") && innerWidth >= 1280, showNews = newsSide && railPref();
+  const newsSide = (S.tab === "home" || S.tab === "watchlist") && innerWidth >= 1280, showNews = newsSide && railPref();      // stage 65: the stock page has news in its own side panel
   if (newsSide) {                                         // Home and the stock page on a wide screen: the news panel on the right (Streamlit's news rail)
     let wrap = main.querySelector(":scope > .nr-wrap");
     if (!wrap || wrap.dataset.show !== String(showNews)) { main.innerHTML = `<div class="nr-wrap${showNews ? " on" : ""}" data-show="${showNews}">${showNews ? "" : '<button class="nr-show" data-act="nrshow" title="Show the news panel"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2"/><path d="M8 9h5M8 13h5"/></svg>Show news</button>'}<div id="nr-main"></div>${showNews ? '<aside id="nr-rail"></aside>' : ""}</div>`; wrap = main.firstElementChild; }
@@ -273,6 +273,7 @@ function route() {
   if (S.tab === "watchlist" && S.wl.loaded) WL.load();
   if (S.tab === "signals") DK.load();
   if (S.tab === "screener") SC.load();
+  if (S.tab === "oflow" && parts[1]) { const sym = decodeURIComponent(parts[1]).toUpperCase().replace(/[^A-Z0-9&_-]/g, ""); history.replaceState(null, "", "#/oflow"); if (sym) OF.open(sym); }      // stage 65: "Order flow" from a stock page opens that share
   if (S.tab === "arka") AA.open(decodeURIComponent(parts[1] || "").toUpperCase().replace(/[^A-Z0-9&._^-]/g, ""));
 }
 
@@ -490,7 +491,7 @@ document.addEventListener("click", async (e) => {
     if (act === "close") { if (a.tagName === "A") { closeSheet(); return; } return closeSheet(); }
     if (SK.act(act, a)) return;
     if (act === "nrhide" || act === "nrshow") { try { localStorage.setItem("arka_news_rail", act === "nrhide" ? "off" : "on"); } catch { /* private mode */ } return paint(); }
-    if (act === "nrmode") { S.nw.rmode = a.dataset.v; return paint(); }
+    if (act === "nrmode") { if (a.closest(".dk-news")) S.sk.nmode = a.dataset.v; else S.nw.rmode = a.dataset.v; return paint(); }
     if (act === "sksheet") return openSheet(a.dataset.s);
     if (act === "range") { S.sheet.range = a.dataset.v; return paintSheet(); }
     if (act === "list") { S.wl.list = a.dataset.v; S.wl.flt = "All"; S.wl.q = ""; S.wl.addMsg = ""; S.wl.sel = {}; paint(); refresh(); return WL.load(); }

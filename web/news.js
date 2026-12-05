@@ -83,10 +83,10 @@ export const reactPill = (sym, r) => (r == null ? "" : pill(`${sym} ${r >= 0 ? "
 
 // ── the small news panel beside Home and the stock page on a wide screen (news_feed.render_news_rail) ──
 const RAIL_MODES = ["TOP", "LIVE", "MINE", "RISK", "MACRO"];
-export function rail(current = "", secItems = null) {
+export function rail(current = "", secItems = null, pick = null) {      // pick: the stock workspace keeps its own choice (stage 65)
   const W = S.nw; if (!W.at) loadNews();
   const { items } = build(), tone = N.newsTone(items), mine = items.filter((a) => a.mine).length, brk = items.filter((a) => a.is_breaking).length;
-  const modes = (current ? ["SECURITY"] : []).concat(RAIL_MODES), mode = modes.includes(W.rmode) ? W.rmode : modes[0];
+  const modes = (current ? ["SECURITY"] : []).concat(RAIL_MODES), want = pick || W.rmode, mode = modes.includes(want) ? want : modes[0];
   const pool = mode === "SECURITY" && secItems ? secItems : items, shown = N.view(pool, mode === "MINE" ? "MINE" : mode, W.rq, current).slice(0, 18);
   const moves = {}; for (const s of new Set(shown.flatMap((a) => a.symbols))) { const q = S.q[s]; if (q && q.ok) moves[s] = q.pct; }
   const tc = tone > 0 ? GREEN : tone < 0 ? RED : "var(--tx2)";

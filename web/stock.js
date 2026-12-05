@@ -7,11 +7,13 @@ import * as E from "./rsengine.js";
 import { parseScreener, parsePeers, empty } from "./screener.js";
 import { lineChart } from "./charts.js";
 import * as NW from "./news.js";
+import { morph } from "./dom.js";
 
 const COL = { g: "#36C68B", r: "#F0626B", a: "#F5A524", c: "#6CB8F5", p: "#A98FF3", y: "#EFC94C", t2: "#A4ADBD", t3: "#717B8E", w: "#E8EBF0" };
 const LIB = '<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>\n'
   + "<script>if(!window.LightweightCharts){document.write('<script src=\"https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js\"><\\/script>');}</script>";
-export const stockDefaults = () => ({ sym: null, code: "OV", data: {}, o: {}, ix: null, ixAt: 0, tpl: null, csv: {}, grp: null });
+export const stockDefaults = () => ({ sym: null, code: "OV", data: {}, o: {}, ix: null, ixAt: 0, tpl: null, csv: {}, grp: null, dock: dockPref() });
+function dockPref() { try { return localStorage.getItem("arka_skdock") || "ov"; } catch { return "ov"; } }      // stage 65: the side panel's tab is remembered
 
 // ── loading ──
 const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
@@ -124,19 +126,23 @@ function parts() {
   const inWl = S.wl.rows.some((r) => r.sym === sym), held = S.pf.lots.some((l) => l.sym === sym);
   const loading = D.busy.H && !H ? '<div class="note">Loading prices…</div>' : D.err.H ? `<div class="note">Price history could not be loaded right now (${esc(D.err.H)}), so ranges and trend are missing. Reopen the stock in a minute to retry.</div>` : "";
   const bNote = D.err.B || (B.resolved === false && !D.busy.B) ? `<div class="note">Fundamentals from Screener could not be loaded right now; the chart and technicals still work. ${esc(B.reason || "")}</div>` : D.Bstale ? '<div class="note">Screener did not answer; showing its last saved copy.</div>' : "";
-  const hero = `<div class="sw-hero"><div class="sw-top"><div class="sw-id"><div class="sw-av">${esc(sym.slice(0, 2))}</div><div class="sw-nm"><div class="s">${esc(sym)}</div><div class="n">${esc(name)}</div><div class="sw-tags">${tags}</div></div></div>
-    <div class="sw-px"><div class="v">${price != null ? r2(price) : '<span class="sk">0000.00</span>'}</div>${chg != null ? `<div class="sw-chg ${cls(chg)}"><span>${sgn(pts)}</span><b>${chg >= 0 ? "▲" : "▼"} ${num(Math.abs(chg), 2)}%</b></div>` : ""}<div class="a">${esc(asof)}</div></div></div>
-    ${rets ? `<div class="sw-rets">${rets}</div>` : ""}</div>`;
-  const acts = `<div class="sw-act"><button class="btn ${inWl ? "" : "pri"}" data-act="${inWl ? "remove" : "add"}" data-s="${esc(sym)}">${inWl ? "✓ In watchlist" : "+ Add to watchlist"}</button>
-    ${isAdmin() ? `<button class="btn" data-act="buyform" data-s="${esc(sym)}">${held ? "Add another buy" : "Add to portfolio"}</button>` : ""}
-    <button class="btn" data-act="sksheet" data-s="${esc(sym)}">${inWl || held ? "Note, alerts and position" : "Quick view"}</button>
-    <a class="btn" href="#/arka/${encodeURIComponent(sym)}">Arka AI analysis</a>
-    <button class="btn" data-act="skgo" data-v="research">Full research ↓</button></div>`;
+  // stage 65: one compact header, as on TradingView and Koyfin: who it is, the price, what you can do
+  const acts = `<button class="btn sm ${inWl ? "" : "pri"}" data-act="${inWl ? "remove" : "add"}" data-s="${esc(sym)}">${inWl ? "✓ Watching" : "+ Watchlist"}</button>
+    ${isAdmin() ? `<button class="btn sm" data-act="buyform" data-s="${esc(sym)}">${held ? "Add a buy" : "+ Portfolio"}</button>` : ""}
+    <button class="btn sm" data-act="sksheet" data-s="${esc(sym)}">${inWl || held ? "Note and alerts" : "Quick view"}</button>
+    <a class="btn sm" href="#/oflow/${encodeURIComponent(sym)}" title="Profiles, footprint, heatmap and the live tape">Order flow</a>
+    <a class="btn sm" href="#/arka/${encodeURIComponent(sym)}">Arka AI</a>
+    <button class="btn sm ghost" data-act="skgo" data-v="research" title="Jump to the 39 research screens">Research ↓</button>`;
+  const subl = [name !== sym ? name : "", sec.Sector || sec["Broad Sector"] || "", sec.Industry || sec["Broad Industry"] || ""].filter((t) => t && t !== "—");
+  const head = `<div class="sh"><div class="sh-l"><button class="ib sh-bk" data-act="skback" aria-label="Back" title="Back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><div class="sw-av">${esc(sym.slice(0, 2))}</div>
+      <div class="sh-id"><div class="sh-s">${esc(sym)}<span class="sh-x">NSE</span></div><div class="sh-n">${esc(subl.join(" · ")) || "&nbsp;"}</div></div>
+      <div class="sh-px"><b data-px="${price ?? ""}">${price != null ? r2(price) : '<span class="sk">0000.00</span>'}</b><span class="${chg != null ? cls(chg) : ""}">${chg != null ? `${sgn(pts)} (${pc(chg)})` : "&nbsp;"}</span><small>${q && q.live ? '<i class="sh-live"></i>Live price' : esc(asof)}</small></div></div>
+    <div class="sh-a">${acts}</div></div><div class="sh-r"><div class="sh-rt">${rets}</div><div class="pc-rs">${rsBarHtml()}</div></div>`;
   const rv = m.rel_vol;
   const session = H ? `<div class="sw-card"><div class="sw-h">Session<span>${esc(m.date || "")}</span></div><div class="sw-grid">${cell("Open", r2(m.open))}${cell("Previous close", r2(m.prev))}${cell("Day high", r2(m.day_hi))}${cell("Day low", r2(m.day_lo))}
     ${cell("Volume", swQty(m.vol))}${cell("Volume vs 20-day average", rv != null ? num(rv, 2) + "×" : "—", rv != null && rv >= 1.5 ? "up" : "")}</div>
     ${rng(m.day_lo, m.day_hi, price, "Low " + r2(m.day_lo), "High " + r2(m.day_hi), "Today's range")}${rng(lo52, hi52, price, "Low " + r2(lo52), "High " + r2(hi52), "52-week range · {pos}%")}</div>` : "";
-  const funda = `<div class="sw-card"><div class="sw-h">Fundamentals<span>Screener.in</span></div><div class="sw-grid">${cell("Market cap", esc(fmtNum(s.market_cap, "₹", " Cr")))}${cell("P/E", esc(fmtNum(s.pe_ratio, "", "×")))}
+  const funda = `<div class="sw-card"><div class="sw-h">Fundamentals<span>Screener.in</span></div>${bNote}<div class="sw-grid">${cell("Market cap", esc(fmtNum(s.market_cap, "₹", " Cr")))}${cell("P/E", esc(fmtNum(s.pe_ratio, "", "×")))}
     ${cell("ROE", esc(fmtNum(s.roe, "", "%")))}${cell("ROCE", esc(fmtNum(s.roce, "", "%")))}${cell("Book value", esc(fmtNum(s.book_value, "₹", "")))}${cell("Dividend yield", esc(fmtNum(s.dividend_yield, "", "%")))}</div>${D.busy.B ? '<div class="note">Loading Screener…</div>' : ""}</div>`;
   const checks = [], f2 = (v) => r2(v);
   const above = (lab, k) => { const v = m[k]; if (v == null || price == null) return; const d = v ? (price / v - 1) * 100 : null; checks.push([price >= v, `Price ${price >= v ? "above" : "below"} ${lab}`, `${f2(v)} · ${pc(d, 1)}`]); };
@@ -158,10 +164,10 @@ function parts() {
   const about = (B.about || "").trim(), sectorTxt = sec.Sector || sec["Broad Sector"] || "";
   const desc = about ? about.slice(0, 520) + (about.length > 520 ? "…" : "") : `${name} is listed on NSE${sectorTxt ? ", classified under " + sectorTxt : ""}.`;
   const aboutC = `<div class="sw-card"><div class="sw-h">About</div><div class="sw-about">${esc(desc)}</div></div>`;
-  const phone = innerWidth < 900;
-  return { phone, a: `<button class="sw-back" data-act="skback">← Back</button>${hero}${acts}${loading}${bNote}`, b1: phone ? "" : `<div class="sw-two">${session}${funda}</div>`,
-    b2: phone ? `<div class="sw-stack">${trend}${ladder}${session}${funda}${aboutC}</div>` : `<div class="sw-stack side">${trend}${ladder}</div>`, b3: phone ? "" : `<div class="sw-stack">${aboutC}</div>`,
-    chart: proChart(sym, phone ? 480 : 640), r: research(sym, D) };
+  const phone = innerWidth < 900, tab = ["ov", "lv", "nw"].includes(K.dock) ? K.dock : "ov";
+  const tabs = `<div class="dk-t" role="tablist">${[["ov", "Overview"], ["lv", "Technicals"], ["nw", "News"]].map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? "on" : ""}" data-act="skdock" data-v="${k}">${l}</button>`).join("")}</div>`;
+  const body = tab === "ov" ? `${session}${funda}${aboutC}` : tab === "lv" ? `${trend || '<div class="note">Waiting for price history…</div>'}${ladder}` : `<div class="dk-news">${NW.rail(sym, newsFor(sym), K.nmode || "SECURITY")}</div>`;
+  return { phone, a: `${head}${loading}`, d: `${tabs}<div class="dk-b" data-k="${tab}">${body}</div>`, chart: proChart(sym, phone ? 440 : 640), r: research(sym, D) };
 }
 // ── the Research landing page (#/research): find a stock, or reopen a recent one ──
 const recent = () => { try { return JSON.parse(localStorage.getItem("arka_recent") || "[]"); } catch { return []; } };
@@ -183,26 +189,22 @@ function find(text) {
   findTimer = setTimeout(async () => { const n = ++findSeq; try { const d = await api("/api/search?q=" + encodeURIComponent(text.trim())); if (n === findSeq) { K.found = d.results || []; paint(); } } catch { /* keep the old list */ } }, 250);
 }
 
-export function page() {                                     // the first paint of the page (later paints update the parts, see paintInto)
+export function page() {                                     // the first paint (later paints change only what changed, see paintInto)
   const K = S.sk; if (!K.sym) return '<div class="card"><div class="note">Pick a stock from the search.</div></div>';
   const P = parts();
-  return `<div class="stk" data-sym="${esc(K.sym)}" data-w="${P.phone ? "p" : "d"}" data-ck="${esc(dataOf(K.sym).chartKey || "")}"><div id="sk-a">${P.a}</div><div id="sk-b1">${P.b1}</div>
-    <div class="sw-main"><div><div class="sw-sec">Price chart</div><div id="sk-chart">${P.chart}</div></div><div id="sk-b2">${P.b2}</div></div><div id="sk-b3">${P.b3}</div>
-    <div class="sw-sec" id="sk-research" style="margin-top:18px">Research</div><div id="sk-r">${P.r}</div></div>`;
+  return `<div class="stk ws65" data-sym="${esc(K.sym)}" data-w="${P.phone ? "p" : "d"}" data-ck="${esc(dataOf(K.sym).chartKey || "")}"><div id="sk-a">${P.a}</div>
+    <div class="ws"><section class="ws-c" aria-label="Price chart"><div id="sk-chart">${P.chart}</div></section><aside class="ws-d" id="sk-d" aria-label="${esc(K.sym)} details">${P.d}</aside></div>
+    <div class="ws-rh" id="sk-research"><h2>Research</h2></div><div id="sk-r">${P.r}</div></div>`;
 }
-// Repaint without touching the chart frame (a frame reloads whenever it is redrawn) and without wiping a note being typed.
+// Stage 65: every refresh is applied in place (dom.js): the chart frame, a note being typed, a panel's scroll and hover all stay.
 export function paintInto(main) {
   const K = S.sk, box = main.querySelector(".stk");
   if (!K.sym || !box || box.dataset.sym !== K.sym || box.dataset.w !== (innerWidth < 900 ? "p" : "d")) { main.innerHTML = page(); return; }
-  const ae = document.activeElement, rsBox = main.querySelector("#sk-r"), inR = ae && rsBox && rsBox.contains(ae) && /INPUT|TEXTAREA|SELECT/.test(ae.tagName);
-  const keep = inR && ae.dataset.rs ? [ae.dataset.rs, ae.selectionStart, ae.selectionEnd] : null;
   const P = parts();
-  for (const id of ["a", "b1", "b2", "b3"]) { const el = main.querySelector("#sk-" + id); if (el.innerHTML !== P[id]) el.innerHTML = P[id]; }
+  morph(main.querySelector("#sk-a"), P.a); morph(main.querySelector("#sk-d"), P.d);
   const ck = dataOf(K.sym).chartKey || "";
   if (box.dataset.ck !== ck || !main.querySelector("#sk-chart iframe")) { box.dataset.ck = ck; main.querySelector("#sk-chart").innerHTML = P.chart; }
-  if (inR && !keep && !K.force) return;                       // typing in the note: leave the research part alone
-  K.force = false; rsBox.innerHTML = P.r;
-  if (keep) { const el = rsBox.querySelector(`[data-rs="${keep[0]}"]`); if (el) { el.focus(); try { el.setSelectionRange(keep[1], keep[2]); } catch { /* not a text box */ } } }
+  K.force = false; morph(main.querySelector("#sk-r"), P.r);
 }
 const swQty = (v) => { if (v == null || !isFinite(v)) return "—"; for (const [d, s] of [[1e7, " Cr"], [1e5, " L"], [1e3, " K"]]) if (Math.abs(v) >= d) return E.fx(v / d, 2) + s; return E.fx(v, 0); };
 
@@ -250,7 +252,7 @@ function proChart(sym, h) {
   if (!rx) loadRsIndex(label).then(() => paint());
   const key = `${sym}|${D.Hfull.d.length}|${label}|${rx && rx.h ? 1 : 0}`;
   if (D.chartKey !== key) { D.chartKey = key; D.chartDoc = chartDoc(sym, D.Hfull); }
-  return `<div class="pc-rs">${rsBarHtml()}</div><iframe class="pc" title="${esc(sym)} chart" style="height:${h}px" srcdoc="${esc(D.chartDoc)}" data-key="${esc(key)}"></iframe>`;
+  return `<iframe class="pc" title="${esc(sym)} chart" style="height:${h}px" srcdoc="${esc(D.chartDoc)}" data-key="${esc(key)}"></iframe>`;
 }
 function group(rows, by) {                                   // chart_engine._group: weekly (to Friday) or monthly candles, dated on the last traded day
   const out = [], key = (d) => { if (by === "M") return d.slice(0, 7); const t = new Date(d + "T00:00:00Z"), k = (5 - t.getUTCDay() + 7) % 7; return new Date(t.getTime() + k * 864e5).toISOString().slice(0, 10); };
@@ -483,6 +485,7 @@ export function act(name, el) {
   if (name === "rscsv") { const rows = K.csv[el.dataset.v]; if (!rows) return true;
     const text = rows.map((r) => r.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : String(c ?? ""))).join(",")).join("\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = el.dataset.v + ".csv"; a.click(); return true; }
+  if (name === "skdock") { K.dock = el.dataset.v; try { localStorage.setItem("arka_skdock", K.dock); } catch { /* private mode */ } paint(); return true; }
   if (name === "skchart") { const t = document.getElementById("sk-chart"); if (t) t.scrollIntoView({ behavior: "auto", block: "center" }); return true; }
   if (name === "skgo") { const t = document.getElementById("sk-research"); if (t) t.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); return true; }
   if (name === "skback") { if (history.length > 1) history.back(); else location.hash = "#/home"; return true; }
