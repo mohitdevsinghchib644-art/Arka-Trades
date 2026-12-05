@@ -1707,8 +1707,9 @@ async function deals(env, ctx, url) {                        // stage 52: ?s=SYM
   return json({ deals: one ? out.filter((d) => d.sym === one).slice(0, 80) : out.slice(0, 60) });
 }
 // results of the nightly "Market data" job (the Streamlit engines run in Python on GitHub); only known file names are served
+// stage 70: surv = NSE's surveillance flags (market_export.py surv), public exchange data
 // They live on the "market-data" branch (replaced each night, so the main branch and Cloudflare builds stay small); older runs wrote to main.
-const MARKET_FILES = /^(regime_nifty(500|200|100)|meta|flow|flow_sectors|flow_fpi|flow_index|names|flow(_sectors)?@[a-z0-9]+-[a-z0-9]+-\dy-\d+(\.\d+)?|flow_models@[a-z0-9]+-[a-z0-9]+-\dy-\d+(\.\d+)?@\d+(\.\d+)?)$/;      // the Money flow data choices: flow@arka-n50-5y-0.5
+const MARKET_FILES = /^(regime_nifty(500|200|100)|meta|flow|flow_sectors|flow_fpi|flow_index|names|surv|flow(_sectors)?@[a-z0-9]+-[a-z0-9]+-\dy-\d+(\.\d+)?|flow_models@[a-z0-9]+-[a-z0-9]+-\dy-\d+(\.\d+)?@\d+(\.\d+)?)$/;      // the Money flow data choices: flow@arka-n50-5y-0.5
 async function market(env, ctx, url) {
   const f = url.searchParams.get("f") || "";
   if (!MARKET_FILES.test(f)) return fail(400, "Unknown market file.");
