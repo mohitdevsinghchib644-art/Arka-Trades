@@ -6,6 +6,7 @@ import * as MD from "./model.js";
 import { lineChart, resetCharts } from "./charts.js";
 import { stockNews } from "./news.js";
 import { loadFlow } from "./flow.js";
+import * as SV from "./surv.js";                            // stage 70: NSE surveillance on your holdings
 
 export const VIEWS = ["Overview", "Positions", "Risk", "Performance", "Tax & income", "Ledger"];
 const OLDVIEW = { Dashboard: "Overview", "Swing desk": "Positions", Holdings: "Positions", Analysis: "Risk", Rebalance: "Risk", Income: "Tax & income", Tax: "Tax & income", Transactions: "Ledger", News: "Overview" };
@@ -134,7 +135,7 @@ function modelMap() {                                         // the swing model
   const d = S.md && S.md.d, U = (d && d.universe) || []; return { n: U.length, asof: d ? d.asof : null, by: Object.fromEntries(U.map((u) => [u.sym, u])) };
 }
 export function calc() {                                    // everything the page shows, recomputed only when the inputs change
-  const P = S.pf, mm = modelMap(), key = [P.ver, P.hver, S.qv, P.book, P.bench, P.nver, S.mf && S.mf.d ? 1 : 0, mm.asof, JSON.stringify(P.settings || null), P.xver].join("|");
+  const P = S.pf, mm = modelMap(), key = [P.ver, P.hver, S.qv, P.book, P.bench, P.nver, S.mf && S.mf.d ? 1 : 0, mm.asof, SV.asof(), JSON.stringify(P.settings || null), P.xver].join("|");
   if (memo.key === key && memo.A) return memo.A;
   const today = todayStr(), splits = {}, divs = {}, closes = {}, techs = {}, hist = {};
   for (const [s, h] of Object.entries(P.hist)) if (h.ok) { splits[s] = h.splits; divs[s] = h.divs; closes[s] = { d: h.d, c: h.c }; techs[s] = h.tech; hist[s] = { d: h.d, c: h.c, v: h.v }; }
@@ -183,7 +184,7 @@ export function sellProblem(x) {                            // "" when the sell 
 // ── what needs you today: every check a desk runs on open positions, most urgent first ──
 function actions(A) {
   const SHORT = [[/^Stop hit/, "Stop hit"], [/^No stop/, "No stop"], [/^Stop within/, "Near stop"], [/^Results today/, "Results today"], [/^Results in/, "Results soon"], [/swing model/, "Model would sell"],
-    [/50-day/, "Below 50-day"], [/21-day/, "Below 21 EMA"], [/^Target/, "At target"], [/^Stalled/, "Stalled"], [/^Large/, "Over limit"], [/^Slow/, "Slow to exit"], [/^Limit broken/, "Limit broken"]];
+    [/50-day/, "Below 50-day"], [/21-day/, "Below 21 EMA"], [/^Target/, "At target"], [/^Stalled/, "Stalled"], [/^Large/, "Over limit"], [/^Slow/, "Slow to exit"], [/^Limit broken/, "Limit broken"], [/^NSE surveillance/, "Surveillance"]];
   const out = [], add = (lv, sym, t, d) => out.push({ lv, sym, t, d, s: (SHORT.find(([re]) => re.test(t)) || [0, t])[1] }), tot = A.T.val || 0;
   for (const h of A.holds) {
     const t = h.tech || {}, ltp = h.ltp; if (ltp == null) continue;
@@ -199,6 +200,7 @@ function actions(A) {
     if (A.limits.stock > 0 && h.weight != null && h.weight > A.limits.stock) add(1, h.sym, "Large position", `${num(h.weight, 1)}% of the portfolio in one stock; your limit is ${num(A.limits.stock, 0)}%.`);
     if (h.rk && h.rk.exitDays != null && h.rk.exitDays > 1) add(1, h.sym, "Slow to exit", `About ${num(h.rk.exitDays, 1)} days to sell at a fifth of its usual daily volume.`);
   }
+  for (const c of SV.holdingChecks(A.holds.map((h) => h.sym))) add(c.sev === 0 ? 1 : 2, c.sym, c.t, c.d);       // stage 70: NSE's ASM, GSM, ESM, insolvency…
   if (A.desk) for (const g of A.desk.groups) if (g.weight > 40) add(1, null, "Positions that move as one", `${g.syms.join(", ")}: ${num(g.weight, 0)}% of the money, and their daily moves are 0.6 or more correlated.`);
   for (const l of A.lim) if (l.breach && l.k !== "stock") add(l.k === "sector" ? 1 : 0, null, `Limit broken: ${l.label.toLowerCase()}`,
     l.k === "daily" ? `Down ${num(l.used, 1)}% today against your ${num(l.limit, 1)}% limit. Your rule: no new trades today.` : l.k === "dd" ? `${num(l.used, 1)}% below your high against a ${num(l.limit, 0)}% limit. Cut size until you are back above it.`
@@ -215,7 +217,7 @@ function actionList(all, limit) {
   const items = grouped(all);
   if (!items.length) return '<div class="note">Nothing needs you right now: no stops hit, no results due, every position has a stop and is in trend.</div>';
   const show = limit ? items.slice(0, limit) : items;
-  return `<div class="flags">${show.map((a) => `<div class="fl ${LV[a.lv]}"><b>${a.sym ? `<button class="lnk" data-sym="${esc(a.sym)}">${esc(a.sym)}</button> · ` : ""}${esc(a.t)}</b><span>${esc(a.d)}${a.more && a.more.length ? ` Also: ${esc(a.more.join(" · ").toLowerCase())}.` : ""}</span></div>`).join("")}</div>${
+  return `<div class="flags">${show.map((a) => `<div class="fl ${LV[a.lv]}"><b>${a.sym ? `<button class="lnk" data-sym="${esc(a.sym)}">${esc(a.sym)}</button> · ` : ""}${esc(a.t)}</b><span>${esc(a.d)}${a.more && a.more.length ? ` Also: ${esc(a.more.map((t) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t)).join(" · "))}.` : ""}</span></div>`).join("")}</div>${
     limit && items.length > limit ? `<div class="mini">${items.length - limit} more stock${items.length - limit === 1 ? "" : "s"} under Positions.</div>` : ""}`;
 }
 const chipsFor = (A, sym) => { const x = A.actions.filter((a) => a.sym === sym); if (!x.length) return ""; const a = x[0];
@@ -317,11 +319,11 @@ function blotter(A) {
   const modelCell = (h) => (!h.model ? '<span class="mu">not in F&amp;O</span>' : `<span class="${h.model.rl > KEEP_RANK ? "dn" : h.model.rl <= 20 ? "up" : ""}">${h.model.rl} of ${A.model.n}</span>` + sub(h.model.rl > KEEP_RANK ? "would sell" : h.model.rl <= 20 ? "top 20" : "keep"));
   const trend = (h) => { const t = h.tech || {}, ltp = h.ltp; if (ltp == null || !t.ema21) return "—"; const ok = [t.ema10, t.ema21, t.sma50].filter(Boolean).map((v) => ltp >= v);
     return (ok.every(Boolean) ? '<span class="up">Above all</span>' : !ok.some(Boolean) ? '<span class="dn">Below all</span>' : '<span class="am">Mixed</span>') + sub("10 · 21 · 50 " + ok.map((v) => (v ? "✓" : "✕")).join(" ")); };
-  const phone = rows.map((h) => `<button class="row two" data-sym="${esc(h.sym)}"><span class="a"><b>${esc(h.sym)}${newsDot(h)}${h.slHit ? ' <span class="chip r">Stop hit</span>' : ""}</b><small>${q4(h.qty)} at ${num(h.avg)} · ${h.weight != null ? num(h.weight, 1) + "%" : "—"}</small><small class="pf-m2">${h.sl != null ? "stop " + num(h.sl) : '<span class="am">no stop</span>'}${h.rMult != null ? " · " + sgn(h.rMult, 1) + "R" : ""}${h.model ? ` · rank <span class="${h.model.rl > KEEP_RANK ? "dn" : ""}">${h.model.rl}</span>` : ""}${(() => { const x = A.actions.find((y) => y.sym === h.sym && y.lv <= 1); return x ? ` · <span class="${x.lv === 0 ? "dn" : "am"}">${esc(x.s)}</span>` : ""; })()}</small></span>
+  const phone = rows.map((h) => `<button class="row two" data-sym="${esc(h.sym)}"><span class="a"><b>${esc(h.sym)}${newsDot(h)}${SV.chip(h.sym)}${h.slHit ? ' <span class="chip r">Stop hit</span>' : ""}</b><small>${q4(h.qty)} at ${num(h.avg)} · ${h.weight != null ? num(h.weight, 1) + "%" : "—"}</small><small class="pf-m2">${h.sl != null ? "stop " + num(h.sl) : '<span class="am">no stop</span>'}${h.rMult != null ? " · " + sgn(h.rMult, 1) + "R" : ""}${h.model ? ` · rank <span class="${h.model.rl > KEEP_RANK ? "dn" : ""}">${h.model.rl}</span>` : ""}${(() => { const x = A.actions.find((y) => y.sym === h.sym && y.lv <= 1); return x ? ` · <span class="${x.lv === 0 ? "dn" : "am"}">${esc(x.s)}</span>` : ""; })()}</small></span>
     <span class="z"><b>${h.value == null ? '<span class="mu">—</span>' : rs(h.value)}</b><small class="${cls(h.pnl)}">${h.pnl == null ? "no price" : shs(h.pnl) + " (" + pc(h.pnlPct, 1) + ")"}</small></span></button>`).join("");
   const desk = tbl(["Stock", "Qty · avg", "Last · today", "P&amp;L", "Open R", "Stop", "Trend", "Weight · risk", "Swing model", "Next 5 days", "Check"], rows.map((h) => {
     const t = h.tech || {}, ltp = h.ltp;
-    return [sym(h.sym) + newsDot(h) + sub(`<i class="dot" style="background:${A.scol[h.sector] || GREY}" title="${esc(h.sector)}"></i>${h.held != null ? h.held + " days held" : "no buy date"}${P.book === M.ALL && h.books.length && (h.books.length > 1 || h.books[0] !== M.MAIN) ? " · " + esc(h.books.join(", ")) : ""}`),
+    return [sym(h.sym) + newsDot(h) + SV.chip(h.sym) + sub(`<i class="dot" style="background:${A.scol[h.sector] || GREY}" title="${esc(h.sector)}"></i>${h.held != null ? h.held + " days held" : "no buy date"}${P.book === M.ALL && h.books.length && (h.books.length > 1 || h.books[0] !== M.MAIN) ? " · " + esc(h.books.join(", ")) : ""}`),
       q4(h.qty) + sub(num(h.avg)), (ltp == null ? "—" : num(ltp)) + sub(`${col(h.chg)}${pc(h.chg)}</span>`), `${col(h.pnl)}${shs(h.pnl)}</span>${sub(`${col(h.pnl)}${pc(h.pnlPct, 1)}</span>`)}`,
       h.rMult != null ? `${col(h.rMult)}${sgn(h.rMult, 2)}R</span>` + sub(h.risk != null ? "risk " + sh(h.risk) : "") : h.sl != null && h.avg <= h.sl ? '<span class="up">Locked</span>' + sub("stop above cost") : '<span class="mu">—</span>',
       h.sl == null ? '<span class="am">not set</span>' + sub(t.atr && ltp ? "ATR " + num((t.atr / ltp) * 100, 1) + "%" : "") : `<span class="${h.slHit ? "dn" : ""}">${num(h.sl)}</span>` + sub(ltp ? pc((h.sl / ltp - 1) * 100, 1) + (t.atr ? " · " + num((ltp - h.sl) / t.atr, 1) + " ATR" : "") : ""), trend(h),

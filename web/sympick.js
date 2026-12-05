@@ -5,7 +5,7 @@
 // Arrow keys walk the list, Enter or a click picks, Esc closes. The list floats above the page, so page repaints do not close it.
 import * as SY from "./symbols.js";
 
-let box = null, cur = null, hits = [], act = -1, open = false;
+let box = null, cur = null, hits = [], act = -1, open = false, bkTimer = 0, bkSeq = 0;
 function ensure() {
   if (box) return box;
   box = document.createElement("div"); box.id = "sp"; box.className = "sp"; box.setAttribute("role", "listbox"); box.hidden = true;
@@ -34,10 +34,27 @@ function update() {
   if (!cur) return; ensure();
   const t = token(cur), q = t.q.trim(), scope = mode(cur) === "multi" ? "stock" : mode(cur), extra = (cur.dataset.pickExtra || "").split("|").map((x) => x.trim()).filter(Boolean);
   if (!q) return close();
-  if (!SY.ready()) { SY.onReady(() => { if (cur && document.activeElement === cur) update(); }); SY.load(); box.innerHTML = '<div class="sph">Loading the NSE list…</div>'; open = true; box.hidden = false; return place(); }
-  hits = SY.find(q, { scope, limit: 8, extra }); act = hits.length ? 0 : -1;
-  box.innerHTML = hits.length ? hits.map((h, i) => `<button type="button" role="option" data-i="${i}"${i === act ? ' class="on"' : ""}>${SY.rowHtml(h, q)}</button>`).join("")
-    : `<div class="sph">Nothing on NSE matches “${q.replace(/[<>&"]/g, "")}”. Try the ticker or the first word of the company name.</div>`;
+  if (!SY.ready()) {
+    SY.load();
+    if (!SY.failed()) {                                       // still arriving: show the list as soon as it is here
+      SY.onReady(() => { if (cur && document.activeElement === cur) update(); });
+      if (!hits.length) { box.innerHTML = '<div class="sph">Loading the NSE list…</div>'; open = true; box.hidden = false; place(); }
+      return;
+    }
+    const near = SY.find(q, { scope, limit: 3, extra });     // stage 70 fix: the full list cannot load. Names the page knows still match,
+    if (scope === "index") return show(near, q, true);      // and shares come from the backup search (main-board shares)
+    const seq = ++bkSeq; clearTimeout(bkTimer);
+    bkTimer = setTimeout(() => SY.remote(q).then((rows) => { if (seq === bkSeq && cur && token(cur).q.trim() === q) show(near.concat(rows), q, true); }).catch(() => { if (seq === bkSeq && cur) show(near, q, true); }), 220);
+    if (!open) { box.innerHTML = '<div class="sph">Searching…</div>'; open = true; box.hidden = false; place(); }
+    return;
+  }
+  show(SY.find(q, { scope, limit: 8, extra }), q, false);
+}
+function show(list, q, backup) {
+  hits = list.slice(0, 8); act = hits.length ? 0 : -1;
+  box.innerHTML = (hits.length ? hits.map((h, i) => `<button type="button" role="option" data-i="${i}"${i === act ? ' class="on"' : ""}>${SY.rowHtml(h, q)}</button>`).join("")
+    : `<div class="sph">${backup ? "No match in the backup search for" : "Nothing on NSE matches"} “${q.replace(/[<>&"]/g, "")}”. Try the ticker or the first word of the company name.</div>`)
+    + (backup ? '<div class="sph">The full NSE list could not load, so this is the backup search: main-board shares only.</div>' : "");
   open = true; box.hidden = false; cur.setAttribute("aria-expanded", "true"); place();
 }
 function fire(el, type) { el.dispatchEvent(new Event(type, { bubbles: true })); }

@@ -19,6 +19,7 @@ import * as OF from "./oflow.js";
 import * as SY from "./symbols.js";                       // stage 66: the whole NSE list, searched in the browser
 import { morph } from "./dom.js";                         // stage 67: every page updates in place
 import { resolveCode, FN } from "./research.js";          // stage 68: research screen codes in the command bar
+import * as SV from "./surv.js";                            // stage 70: NSE surveillance flags
 import "./sympick.js";                                    // stage 66: the suggestion list under every stock box
 const CLASSIC = "https://arka-trades-1.streamlit.app";       // the Streamlit app, for sections that have not moved yet
 const $ = (s) => document.querySelector(s);
@@ -233,7 +234,7 @@ function renderShell() {
     <nav class="nav"><a class="brand only-d" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
       ${NAVG.map(([g, keys]) => (g ? `<div class="navg">${g}</div>` : "") + keys.filter((k) => k !== "portfolio" || isAdmin()).map((k) => { const [, n, d, mob] = TABS.find((t) => t[0] === k); return `<a href="#/${k}" data-tab="${k}" data-tip="${n}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`; }).join("")).join("")}
       <button class="navx only-d" data-act="navmini" aria-label="Collapse or expand the side bar" title="Collapse or expand the side bar ( [ )"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span>Collapse</span><kbd>[</kbd></button>
-      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 69</div></nav></div>`;
+      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 70</div></nav></div>`;
 }
 function paint() {
   const main = $("#main"); if (!main || !S.me) return;
@@ -347,8 +348,10 @@ function paintDrop() {
   const pg = S.pageHits || [];                          // stage 64: pages match too, so the box doubles as a quick way to jump anywhere
   const cm = S.cmds || [], strong = r && r[0] && r[0].v >= 760 && !(cm[0] && cm[0].h && cm[0].h.s === r[0].s), cmH = cm.length ? `<div class="dh">${cm[0].help ? "Commands" : "Do"}</div>${cm.map(cmdHtml).join("")}` : "";
   const qa = r && r.length && !cm.length && r[0].v >= 820 ? `<div class="dqa" aria-label="Quick actions for ${esc(r[0].s)}">${[["flow", "Order flow"], ["ai", "Arka AI"], ["watch", "+ Watchlist"], ["note", "Alerts"]].map(([k, l]) => `<button data-act="cmd" data-v="${k}" data-s="${esc(r[0].s)}">${l}</button>`).join("")}</div>` : "";
-  el.innerHTML = r == null ? "" : `<div class="drop" role="listbox">${!strong ? cmH : ""}${pg.length ? `<div class="dh">Pages</div>${pg.map(([k, n, d]) => `<a class="dpg" href="#/${k}" role="option">${icon(d)}<b>${esc(n)}</b><small>Go to page</small></a>`).join("")}${r.length ? '<div class="dh">Stocks</div>' : ""}` : ""}${r.length ? r.map((x, i) => `<button class="dsy" data-sym="${esc(x.s)}" data-fromsearch="1" role="option">${SY.rowHtml(x, S.sq || "")}</button>${i === 0 ? qa : ""}`).join("") + (strong ? cmH : "") : pg.length || cm.length ? (strong ? cmH : "")
-    : SY.ready() ? `<div class="mu">Nothing on NSE matches “${esc(S.sq || "")}”. Try the ticker or the first word of the company name.</div>` : '<div class="mu">Loading the NSE list…</div>'}</div>`;
+  const inner = r == null ? "" : `${!strong ? cmH : ""}${pg.length ? `<div class="dh">Pages</div>${pg.map(([k, n, d]) => `<a class="dpg" href="#/${k}" role="option">${icon(d)}<b>${esc(n)}</b><small>Go to page</small></a>`).join("")}${r.length ? '<div class="dh">Stocks</div>' : ""}` : ""}${r.length ? r.map((x, i) => `<button class="dsy" data-sym="${esc(x.s)}" data-fromsearch="1" role="option">${SY.rowHtml(x, S.sq || "")}</button>${i === 0 ? qa : ""}`).join("") + (strong ? cmH : "") : pg.length || cm.length ? (strong ? cmH : "")
+    : SY.ready() ? `<div class="mu">Nothing on NSE matches “${esc(S.sq || "")}”. Try the ticker or the first word of the company name.</div>` : S.backup ? (S.bkWait ? '<div class="mu">Searching…</div>' : `<div class="mu">No match in the backup search for “${esc(S.sq || "")}”.</div>`) : '<div class="mu">Loading the NSE list…</div>'}${S.backup && !SY.ready() ? '<div class="mu dbk">The full NSE list could not load, so this is the backup search: main-board shares only, a little slower.</div>' : ""}`;
+  const box = el.querySelector(".drop");                    // stage 70 fix: the open list is updated in place, so it does not flash (re-run its opening animation) on every key
+  if (r == null) el.innerHTML = ""; else if (box) box.innerHTML = inner; else el.innerHTML = `<div class="drop" role="listbox">${inner}</div>`;
   const first = el.querySelector(".drop a, .drop button"); if (first) first.classList.add("act");      // Enter opens the first match
 }
 // ── stage 68: the search box is also a command bar, as in Koyfin and Bloomberg: a share and what to do with it ("sbin flow", "add tcs", "infy val") ──
@@ -389,7 +392,16 @@ function onSearch(v) {                                     // stage 66: matched 
   clearTimeout(searchTimer); S.sq = v.trim();
   if (!S.sq) { S.results = null; S.pageHits = []; paintDrop(); return; }
   const lv = S.sq.toLowerCase(); S.pageHits = lv.length < 2 ? [] : TABS.filter(([k, n]) => k !== "more" && (k !== "portfolio" || isAdmin()) && (n.toLowerCase().startsWith(lv) || n.toLowerCase().split(" ").some((w) => w.startsWith(lv)))).slice(0, 4);
-  if (!SY.ready()) { const seq = ++searchSeq; SY.load().then(() => { if (seq === searchSeq && S.sq === v.trim()) onSearch(v); }); }
+  if (!SY.ready()) {                                          // stage 70 fix: wait for the list, or use the backup search when it cannot load
+    const seq = ++searchSeq, q = S.sq;
+    SY.load().then((ok) => {
+      if (seq !== searchSeq || S.sq !== q) return; if (ok) return onSearch(v);
+      clearTimeout(searchTimer); searchTimer = setTimeout(() => SY.remote(q).then((rows) => { if (seq === searchSeq && S.sq === q) { S.results = rows; S.backup = true; S.bkWait = false; paintDrop(); } })
+        .catch(() => { if (seq === searchSeq && S.sq === q) { S.results = []; S.backup = true; S.bkWait = false; paintDrop(); } }), 220);
+    });
+    if (SY.failed()) { if (!(S.backup && S.results && S.results.length)) { S.results = []; S.backup = true; S.bkWait = true; } return paintDrop(); }   // keep the last matches on screen until the new ones arrive
+  }
+  S.backup = false;
   S.cmds = SY.ready() ? cmdRows(S.sq) : [];
   S.results = S.cmds.length && S.cmds[0].help ? [] : SY.find(S.sq, { limit: S.pageHits.length ? 6 : 8 }); paintDrop();
 }
@@ -404,7 +416,7 @@ function dropMove(dir) {                                   // arrow keys walk th
   i = dir === 0 ? Math.max(i, 0) : (i + dir + items.length) % items.length; items[i].classList.add("act"); items[i].scrollIntoView({ block: "nearest" });
   if (dir === 0) items[i].click(); return true;
 }
-function endSearch() { S.results = null; S.pageHits = []; S.cmds = []; paintDrop(); const q = $("#q"); if (q) q.value = ""; if (S.searching) toggleMobileSearch(false); }
+function endSearch() { S.results = null; S.pageHits = []; S.cmds = []; S.backup = false; paintDrop(); const q = $("#q"); if (q) q.value = ""; if (S.searching) toggleMobileSearch(false); }
 
 // ── watchlist changes ──
 let toastTimer = 0;
@@ -435,7 +447,7 @@ function renderLogin(err = "") {
     <div class="err">${esc(err)}</div><button class="btn pri full" type="submit">Sign in</button></form></div>`;
 }
 async function start() {
-  AC.applyLayout(); renderShell(); route(); loadWatchlist(); loadSignals(); MD.load(); if (isAdmin()) loadPortfolio(); AL.start();
+  AC.applyLayout(); renderShell(); route(); loadWatchlist(); loadSignals(); MD.load(); if (isAdmin()) loadPortfolio(); AL.start(); SV.load();
 }
 // stage 69: the opening screen (index.html) stays until we know who you are; if the site cannot be reached it says so and tries again
 const SPL_HEAD = '<div class="spl-b"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></div>';

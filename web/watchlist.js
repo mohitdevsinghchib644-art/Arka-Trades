@@ -4,6 +4,7 @@ import * as W from "./wlengine.js";
 import * as NW from "./news.js";
 import { fx } from "./rsengine.js";
 import * as SY from "./symbols.js";
+import * as SV from "./surv.js";                            // stage 70
 
 export const wlDefaults = () => ({ view: "Today", flt: "All", how: "Your order", heat: "1D", q: "", group: false, rich: true, auto: true, hist: {}, histAt: {}, hver: 0, cals: {}, calAt: {}, dlv: {}, dlvAt: 0, sectors: null,
   desk: null, undo: null, manage: false, sel: {}, busy: "", addMsg: "", optOpen: false });
@@ -78,7 +79,7 @@ function chips(evs, cap = 2) {
   const order = (e) => (String(e[0]).startsWith("Alert") ? 0 : W.isNewsEvent(e[0]) ? 1 : 2), s = evs.map((e, i) => [e, i]).sort((a, b) => order(a[0]) - order(b[0]) || a[1] - b[1]).map((x) => x[0]);
   return `<span class="wl-chips">${s.slice(0, cap).map(([lab, c, tip]) => `<span class="wl-chip" style="--c:${c}" title="${esc(tip)}">${esc(W.nice(lab))}</span>`).join("")}${s.length > cap ? `<span class="wl-more" title="Open the stock to see all">+${s.length - cap}</span>` : ""}</span>`;
 }
-const stCell = (r, meta, extra = "") => `<span class="wl-st"><b>${esc(r.symbol)}${(meta[r.symbol] || {}).note ? '<em title="Has a note">✎</em>' : ""}</b><small>${esc(r.name || (r.has_data ? "" : r.loading ? "loading…" : "no price data"))}</small>${extra ? `<small class="only-m">${extra}</small>` : ""}</span>`;
+const stCell = (r, meta, extra = "") => `<span class="wl-st"><b>${esc(r.symbol)}${(meta[r.symbol] || {}).note ? '<em title="Has a note">✎</em>' : ""}${SV.chip(r.symbol)}</b><small>${esc(r.name || (r.has_data ? "" : r.loading ? "loading…" : "no price data"))}</small>${extra ? `<small class="only-m">${extra}</small>` : ""}</span>`;
 const pb = (r) => (!r.has_data ? `<span class="wl-pb only-m"><i class="mu">${r.loading ? "…" : "no data"}</i></span>` : `<span class="wl-pb only-m"><b>${W.fmtPrice(r.last)}</b>${r.pct != null ? `<i class="${cl(r.pct)}">${sg(r.chg)} (${fx(r.pct, 2, false, true).replace("-", "−")}%)</i>` : ""}</span>`);
 const px = (r) => (!r.has_data ? `<span class="d mu">${r.loading ? "loading" : "no data"}</span>` : `<span class="d wl-px">${W.fmtPrice(r.last)}${r.live ? '<i class="wl-lv" title="Live"></i>' : ""}</span>`);
 const numCell = (v, d = 2) => (v == null ? `<span class="d mu">—</span>` : `<span class="d ${cl(v)}">${fx(v, d, false, true).replace("-", "−")}%</span>`);

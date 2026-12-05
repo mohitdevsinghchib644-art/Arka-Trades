@@ -9,6 +9,7 @@ import { lineChart } from "./charts.js";
 import * as NW from "./news.js";
 import { morph } from "./dom.js";
 import * as SY from "./symbols.js";
+import * as SV from "./surv.js";                            // stage 70: NSE surveillance
 
 const COL = { g: "#36C68B", r: "#F0626B", a: "#F5A524", c: "#6CB8F5", p: "#A98FF3", y: "#EFC94C", t2: "#A4ADBD", t3: "#717B8E", w: "#E8EBF0" };
 const LIB = '<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>\n'
@@ -136,7 +137,7 @@ function parts() {
     <button class="btn sm ghost" data-act="skgo" data-v="research" title="Jump to the 39 research screens">Research ↓</button>`;
   const subl = [name !== sym ? name : "", sec.Sector || sec["Broad Sector"] || "", sec.Industry || sec["Broad Industry"] || ""].filter((t) => t && t !== "—");
   const head = `<div class="sh"><div class="sh-l"><button class="ib sh-bk" data-act="skback" aria-label="Back" title="Back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><div class="sw-av">${esc(sym.slice(0, 2))}</div>
-      <div class="sh-id"><div class="sh-s">${esc(sym)}<span class="sh-x">NSE</span></div><div class="sh-n">${esc(subl.join(" · ")) || "&nbsp;"}</div></div>
+      <div class="sh-id"><div class="sh-s">${esc(sym)}<span class="sh-x">NSE</span>${SV.chip(sym)}</div><div class="sh-n">${esc(subl.join(" · ")) || "&nbsp;"}</div></div>
       <div class="sh-px"><b data-px="${price ?? ""}">${price != null ? r2(price) : '<span class="sk">0000.00</span>'}</b><span class="${chg != null ? cls(chg) : ""}">${chg != null ? `${sgn(pts)} (${pc(chg)})` : "&nbsp;"}</span><small>${q && q.live ? '<i class="sh-live"></i>Live price' : esc(asof)}</small></div></div>
     <div class="sh-a">${acts}</div></div><div class="sh-r"><div class="sh-rt">${rets}</div><div class="pc-rs">${rsBarHtml()}</div></div>`;
   const rv = m.rel_vol;
@@ -167,7 +168,7 @@ function parts() {
   const aboutC = `<div class="sw-card"><div class="sw-h">About</div><div class="sw-about">${esc(desc)}</div></div>`;
   const phone = innerWidth < 900, tab = ["ov", "lv", "nw"].includes(K.dock) ? K.dock : "ov";
   const tabs = `<div class="dk-t" role="tablist">${[["ov", "Overview"], ["lv", "Technicals"], ["nw", "News"]].map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? "on" : ""}" data-act="skdock" data-v="${k}">${l}</button>`).join("")}</div>`;
-  const body = tab === "ov" ? `${session}${funda}${aboutC}` : tab === "lv" ? `${trend || '<div class="note">Waiting for price history…</div>'}${ladder}` : `<div class="dk-news">${NW.rail(sym, newsFor(sym), K.nmode || "SECURITY")}</div>`;
+  const body = tab === "ov" ? `${session}${SV.card(sym)}${funda}${aboutC}` : tab === "lv" ? `${trend || '<div class="note">Waiting for price history…</div>'}${ladder}` : `<div class="dk-news">${NW.rail(sym, newsFor(sym), K.nmode || "SECURITY")}</div>`;
   return { phone, a: `${head}${loading}`, d: `${tabs}<div class="dk-b" data-k="${tab}">${body}</div>`, chart: proChart(sym, phone ? 440 : 640), r: research(sym, D) };
 }
 // ── the Research landing page (#/research): find a stock, or reopen a recent one ──
