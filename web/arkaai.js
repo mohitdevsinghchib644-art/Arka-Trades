@@ -437,7 +437,7 @@ function report(r) {
 // ── modes ──
 function analyzeView() {
   const A = S.aa, dis = A.ai === false ? " disabled" : "", ph = phone();
-  const tickerBox = `<label class="f aa-tk"><span>Stock</span><input data-aa="ticker" value="${esc(A.ticker)}" placeholder="RELIANCE, TCS, HDFCBANK, NIFTY50…" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>`;
+  const tickerBox = `<label class="f aa-tk"><span>Stock</span><input data-aa="ticker" data-pick="stock" data-pick-go="enter" data-pick-extra="NIFTY50|BANKNIFTY" value="${esc(A.ticker)}" placeholder="Ticker or company: RELIANCE, TCS, State Bank, NIFTY50…" autocomplete="off" spellcheck="false"></label>`;
   const opts = `<label class="f"><span>Candles shown</span><select data-aa="window">${[80, 120, 180, 250].map((x) => `<option${x === A.window ? " selected" : ""}>${x}</option>`).join("")}</select></label>
     <label class="f"><span>Risk per trade (₹)</span><input data-aa="risk" type="number" min="0" step="500" value="${esc(A.risk)}" inputmode="decimal"></label>
     <label class="f" title="How long Arka AI may think. Fast is quickest, Deep is most thorough (slowest)."><span>Speed</span><select data-aa="speed">${Object.keys(SPEEDS).map((x) => `<option${x === A.speed ? " selected" : ""}>${x}</option>`).join("")}</select></label>`;

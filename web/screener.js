@@ -65,16 +65,27 @@ const M_SH = ["promoters", ["fiis", "fii"], ["diis", "dii"]];
 const M_BS = [["equity capital", "share capital"], ["reserves"], ["borrowings", "total liabilities"]];
 const M_CF = [["cash from operating", "cash flow from operating", "operating activities"], ["cash from investing", "investing activities", "capital expenditure"]];
 const M_RAT = [["debtor days"]];
-const SUMMARY = { market_cap: /Market Cap[\s\S]*?<span class="number">([\d,.]+)<\/span>/i, current_price: /Current Price[\s\S]*?<span class="number">([\d,.]+)<\/span>/i,
-  pe_ratio: /Stock P\/E[\s\S]*?<span class="number">([\d,.]+)<\/span>/i, book_value: /Book Value[\s\S]*?<span class="number">([\d,.]+)<\/span>/i,
-  dividend_yield: /Dividend Yield[\s\S]*?<span class="number">([\d,.]+)<\/span>/i, roce: /ROCE[\s\S]*?<span class="number">([\d,.]+)<\/span>/i,
-  roe: /ROE[\s\S]*?<span class="number">([\d,.]+)<\/span>/i, face_value: /Face Value[\s\S]*?<span class="number">([\d,.]+)<\/span>/i,
-  high_low: /High\s*\/\s*Low[\s\S]*?<span class="number">([\d,.]+)\s*\/\s*([\d,.]+)<\/span>/i };
+// Stage 66: Screener's top ratios are read box by box, by the name in each box. The old patterns searched the whole page for "ROE" and took the next number,
+// which on some pages was the market cap (SBIN showed ROE 10,40,215%). The patterns below are the backup and stay inside one name and its box.
+const TOP = { "market cap": "market_cap", "current price": "current_price", "stock p/e": "pe_ratio", "book value": "book_value", "dividend yield": "dividend_yield", roce: "roce", roe: "roe", "face value": "face_value" };
+const inBox = (name) => new RegExp('<span class="name">\\s*' + name + '\\s*<\\/span>(?:(?!<\\/li>)[\\s\\S])*?<span class="number">([\\d,.\\-]+)<\\/span>', "i");
+const SUMMARY = { market_cap: inBox("Market Cap"), current_price: inBox("Current Price"), pe_ratio: inBox("Stock P\\/E"), book_value: inBox("Book Value"), dividend_yield: inBox("Dividend Yield"),
+  roce: inBox("ROCE"), roe: inBox("ROE"), face_value: inBox("Face Value"),
+  high_low: /<span class="name">\s*High\s*\/\s*Low\s*<\/span>(?:(?!<\/li>)[\s\S])*?<span class="number">([\d,.]+)<\/span>(?:(?!<\/li>)[\s\S])*?<span class="number">([\d,.]+)<\/span>/i };
+export function topRatios(doc) {
+  const out = {};
+  for (const li of doc.querySelectorAll("#top-ratios li")) {
+    const nm = clean((li.querySelector(".name") || {}).textContent || "").toLowerCase().replace(/\s+/g, " "), nums = [...li.querySelectorAll(".number")].map((x) => clean(x.textContent)).filter(Boolean);
+    if (!nm || !nums.length) continue;
+    if (TOP[nm]) out[TOP[nm]] = nums[0]; else if (/^high ?\/ ?low$/.test(nm) && nums.length >= 2) { out.year_high = nums[0]; out.year_low = nums[1]; }
+  }
+  return out;
+}
 export function parseScreener(html, url, sym) {
   const doc = new DOMParser().parseFromString(html, "text/html"), T = frames(doc);
   const pl = match(T, M_PL), sh = match(T, M_SH), bs = match(T, M_BS), cf = match(T, M_CF), rat = match(T, M_RAT);
-  const summary = {};
-  for (const [k, re] of Object.entries(SUMMARY)) { const m = html.match(re); if (!m) continue; if (k === "high_low") { summary.year_high = m[1].trim(); summary.year_low = m[2].trim(); } else summary[k] = m[1].trim(); }
+  const summary = topRatios(doc);
+  for (const [k, re] of Object.entries(SUMMARY)) { if (k === "high_low" ? summary.year_high != null : summary[k] != null) continue; const m = html.match(re); if (!m) continue; if (k === "high_low") { summary.year_high = m[1].trim(); summary.year_low = m[2].trim(); } else summary[k] = m[1].trim(); }
   const sector = {};
   for (const m of html.matchAll(/<a[^>]*title="(Broad Sector|Sector|Broad Industry|Industry)"[^>]*>([^<]+)<\/a>/gi)) sector[m[1]] = clean(m[2].replace(/&amp;/g, "&"));
   const text = (el) => clean([...el.childNodes].map((n) => n.textContent).join(" "));

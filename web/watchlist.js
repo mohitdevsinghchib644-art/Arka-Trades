@@ -3,6 +3,7 @@ import { S, api, paint, esc, num, toast, need, todayStr } from "./app.js";
 import * as W from "./wlengine.js";
 import * as NW from "./news.js";
 import { fx } from "./rsengine.js";
+import * as SY from "./symbols.js";
 
 export const wlDefaults = () => ({ view: "Today", flt: "All", how: "Your order", heat: "1D", q: "", group: false, rich: true, auto: true, hist: {}, histAt: {}, hver: 0, cals: {}, calAt: {}, dlv: {}, dlvAt: 0, sectors: null,
   desk: null, undo: null, manage: false, sel: {}, busy: "", addMsg: "", optOpen: false });
@@ -134,7 +135,7 @@ export function page() {
   if (!L.loaded) return `<div class="wl"><div class="hd"><div><h1>Watchlist</h1><div class="sub">Loading…</div></div></div><div class="card"><div class="note">Loading your watchlist…</div></div></div>`;
   if (L.err) return `<div class="wl"><div class="hd"><div><h1>Watchlist</h1></div></div><div class="card"><div class="empty"><b>Watchlist is not available</b>${esc(L.err)}</div></div></div>`;
   const syms = symbols(), sub = desk ? "Picked by the Arka desk" + (edit ? " · you can edit" : " · read-only") : `${syms.length} stock${syms.length !== 1 ? "s" : ""} · saved to your account`;
-  const addBox = !edit ? "" : `<form id="wladd" class="wl-add"><input name="text" placeholder="${innerWidth < 700 ? "Add stocks: TCS, Reliance" : `Add stocks to ${esc(L.list)}: symbols or company names, separated by commas`}" autocomplete="off" spellcheck="false" aria-label="Add stocks"><button class="btn pri" type="submit"${L.busy ? " disabled" : ""}>${L.busy === "add" ? "Checking…" : "Add"}</button>
+  const addBox = !edit ? "" : `<form id="wladd" class="wl-add"><input name="text" data-pick="multi" placeholder="${innerWidth < 700 ? "Add stocks: TCS, Reliance" : `Add stocks to ${esc(L.list)}: symbols or company names, separated by commas`}" autocomplete="off" spellcheck="false" aria-label="Add stocks"><button class="btn pri" type="submit"${L.busy ? " disabled" : ""}>${L.busy === "add" ? "Checking…" : "Add"}</button>
       <label class="btn" title="TradingView export, CSV or TXT. A column named symbol or ticker is used, otherwise the first column.">Import<input type="file" accept=".csv,.txt,text/csv,text/plain" data-wl="import" hidden></label></form>${L.addMsg ? `<div class="note wl-msg">${L.addMsg}</div>` : ""}`;
   const u = L.undo && L.undo.list === L.list && Date.now() - L.undo.t < 90000 ? `<div class="wl-undo">Removed <b>${esc(L.undo.sym)}</b> from ${esc(L.undo.list)}.<span class="sp"></span><button class="btn pri sm" data-act="wlundo">Undo</button><button class="btn sm" data-act="wlundox" aria-label="Dismiss">✕</button></div>` : "";
   const head = `<div class="hd"><div><h1>${esc(L.list)}</h1><div class="sub">${esc(sub)}</div></div></div>${pills}${addBox}${u}`;
@@ -200,7 +201,8 @@ async function resolveTokens(text) {                         // watchlist_page.r
   for (const part of chunks(check, 40)) { try { const d = await api("/api/quotes?s=" + encodeURIComponent(part.join(","))); for (const q of d.quotes) if (q.ok) { live[q.sym] = true; S.q[q.sym] = q; } } catch { /* next */ } }
   const valid = [], bad = [];
   for (const [s, rawText] of pairs) {
-    if (s in names || live[s]) { valid.push(s); continue; }
+    if (s in names || live[s] || SY.isSymbol(s)) { valid.push(s); continue; }
+    const loc = SY.find(rawText, { limit: 1 })[0]; if (loc && loc.v >= 700) { valid.push(loc.s); continue; }      // stage 66: a company name matched in the NSE list (no search service needed)
     let hit = ""; try { const d = await api("/api/search?q=" + encodeURIComponent(rawText.slice(0, 40))); hit = (d.results && d.results[0] && d.results[0].sym) || ""; } catch { hit = ""; }
     if (hit) valid.push(W.cleanSymbol(hit)); else bad.push(s);
   }

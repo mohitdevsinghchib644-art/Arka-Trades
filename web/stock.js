@@ -8,6 +8,7 @@ import { parseScreener, parsePeers, empty } from "./screener.js";
 import { lineChart } from "./charts.js";
 import * as NW from "./news.js";
 import { morph } from "./dom.js";
+import * as SY from "./symbols.js";
 
 const COL = { g: "#36C68B", r: "#F0626B", a: "#F5A524", c: "#6CB8F5", p: "#A98FF3", y: "#EFC94C", t2: "#A4ADBD", t3: "#717B8E", w: "#E8EBF0" };
 const LIB = '<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>\n'
@@ -178,15 +179,13 @@ export function landing() {
   const rec = recent(), mine = [...new Set([...S.pf.lots.map((l) => l.sym), ...S.wl.rows.map((r) => r.sym)])].filter((x) => !/[\^=.]/.test(x));
   const res = K.found == null ? "" : K.found.length ? `<div class="rs-res">${K.found.map((x) => `<button data-sym="${esc(x.sym)}" data-fromsearch="1"><b>${esc(x.sym)}</b><small>${esc(x.name)}</small></button>`).join("")}</div>` : '<div class="note">No NSE stock found. Try the ticker, for example HDFCBANK.</div>';
   return `<div class="rs-land"><div class="hd"><div><h1>Research</h1><div class="sub">Price chart, financials, valuation, quality, ownership, filings and news for any NSE stock: 39 screens, the same as the classic Research page.</div></div></div>
-    <div class="rs-find"><input data-rs="find" value="${esc(K.find || "")}" placeholder="Type a stock: TCS, Reliance, HDFC…" autocomplete="off" spellcheck="false" aria-label="Find a stock"></div>${res}
+    <div class="rs-find"><input data-rs="find" data-pick="stock" data-pick-go="open" value="${esc(K.find || "")}" placeholder="Type a stock: TCS, Reliance, State Bank…" autocomplete="off" spellcheck="false" aria-label="Find a stock"></div>${res}
     ${rec.length ? `<h2>Recently opened</h2><div class="rs-picks">${rec.map(chip).join("")}</div>` : ""}
     ${mine.length ? `<h2>Your stocks <span>watchlist and holdings</span></h2><div class="rs-picks">${mine.slice(0, 40).map(chip).join("")}</div>` : ""}
     <div class="note" style="padding:14px 2px">You can also open a stock from the search at the top of any page, or from the “Open the stock page” button when you tap a stock in a list.</div></div>`;
 }
-function find(text) {
-  const K = S.sk; K.find = text; clearTimeout(findTimer);
-  if (text.trim().length < 2) { K.found = null; return paint(); }
-  findTimer = setTimeout(async () => { const n = ++findSeq; try { const d = await api("/api/search?q=" + encodeURIComponent(text.trim())); if (n === findSeq) { K.found = d.results || []; paint(); } } catch { /* keep the old list */ } }, 250);
+function find(text) {                                        // stage 66: the suggestions come from sympick.js, matched in the browser as you type
+  const K = S.sk; K.find = text; K.found = null; clearTimeout(findTimer); findSeq++;
 }
 
 export function page() {                                     // the first paint (later paints change only what changed, see paintInto)
@@ -222,10 +221,23 @@ export function rsCandidates(name) {                         // Yahoo tickers to
   return [...new Set([compact + ".NS", under + ".NS", "^" + compact, "^CNX" + compact.replace("NIFTY", "")])];
 }
 export const rsLabel = () => { let v = ""; try { v = (localStorage.getItem("arka_rs_index") || "").trim(); } catch { v = ""; } v = v || "NIFTY 50"; return RS_INDICES[v.toUpperCase()] ? v.toUpperCase() : v; };
-async function loadRsIndex(label) {                          // the first ticker that answers with enough history wins
+// Stage 66: an index's history comes from Angel One first (NSE's own index, every one of the 45 NSE indices), Yahoo only as the backup:
+// Yahoo answers few NSE index tickers, which is why every index but NIFTY 50 used to fail.
+const RS_ANGEL = { "NIFTY 50": "NIFTY", "NIFTY 500": "NIFTY500", "NIFTY NEXT 50": "NIFTYNEXT50", "NIFTY MIDCAP 100": "NIFTYMIDCAP100", "NIFTY SMALLCAP 100": "NIFTYSMLCAP100", "BANK NIFTY": "BANKNIFTY",
+  "NIFTY IT": "NIFTYIT", "NIFTY AUTO": "NIFTYAUTO", "NIFTY PHARMA": "NIFTYPHARMA", "NIFTY FMCG": "NIFTYFMCG", "NIFTY METAL": "NIFTYMETAL", "NIFTY ENERGY": "NIFTYENERGY", "NIFTY MIDSMALLCAP 400": "NIFTYMIDSML400",
+  "NIFTY PSU BANK": "NIFTYPSUBANK", "NIFTY REALTY": "NIFTYREALTY" };
+export function angelKey(label) { const u = String(label || "").toUpperCase().replace(/^NSE:/, "").trim(); return RS_ANGEL[u] || (/^[A-Z0-9 _]{3,40}$/.test(u) && /NIFTY|VIX|SENSEX/.test(u) ? u.replace(/[ _]/g, "") : null); }
+export function angelDaily(d) {                              // Angel One candles -> {ok, d: dates, c: closes}
+  const t = (d && d.t) || [], c = (d && d.c) || [], dd = [], cc = [];
+  t.forEach((x, i) => { const day = String(x).slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(day) && +c[i] > 0) { if (dd.length && dd[dd.length - 1] === day) cc[cc.length - 1] = +c[i]; else { dd.push(day); cc.push(+c[i]); } } });
+  return dd.length >= 60 ? { ok: true, sym: d.sym, d: dd, c: cc, src: "Angel One" } : null;
+}
+async function loadRsIndex(label) {                          // Angel One first, then the Yahoo tickers; the first with enough history wins
   const K = S.sk; K.rsIx = K.rsIx || {};
   if (K.rsIx[label] && (K.rsIx[label].h || Date.now() - K.rsIx[label].at < 600000)) return K.rsIx[label].h;
   K.rsIx[label] = { h: null, at: Date.now(), busy: true };
+  const ak = angelKey(label);
+  if (ak) { try { const h = angelDaily(await api(`/api/angel?op=candles&s=${encodeURIComponent(ak)}&i=ONE_DAY&days=1900`)); if (h) { K.rsIx[label] = { h, at: Date.now() }; return h; } } catch { /* Angel One not set up or no such index: try Yahoo */ } }
   for (const t of rsCandidates(label)) { try { const d = await api("/api/history?range=5y&s=" + encodeURIComponent(t)), h = (d.history || [])[0]; if (h && h.ok && h.d.length >= 60) { K.rsIx[label] = { h, at: Date.now() }; break; } } catch { /* next ticker */ } }
   K.rsIx[label].busy = false; return K.rsIx[label].h;
 }
@@ -240,8 +252,8 @@ export async function setRsIndex(name) {                     // pick an index; i
 }
 function rsBarHtml() {
   const K = S.sk, cur = rsLabel(), known = Object.keys(RS_INDICES), other = K.rsOther || !RS_INDICES[cur];
-  return `<span>RS line compares with</span><select data-rs="rsix" aria-label="Index for the RS line">${known.map((n) => `<option${!other && n === cur ? " selected" : ""}>${n}</option>`).join("")}<option value="__other"${other ? " selected" : ""}>Another index (type its symbol)</option></select>` +
-    (other ? `<input data-rs="rsixc" value="${esc(RS_INDICES[cur] ? "" : cur)}" placeholder="e.g. NIFTYMIDSML400, NIFTY_FIN_SERVICE.NS, ^CNXIT" autocomplete="off" spellcheck="false" aria-label="Index symbol">` : "") + (K.rsMsg ? `<em>${esc(K.rsMsg)}</em>` : "");
+  return `<span>RS line compares with</span><select data-rs="rsix" aria-label="Index for the RS line">${known.map((n) => `<option${!other && n === cur ? " selected" : ""}>${n}</option>`).join("")}<option value="__other"${other ? " selected" : ""}>${other && !RS_INDICES[cur] && SY.indexName(cur) ? esc(SY.indexName(cur)) : "Another NSE index…"}</option></select>` +
+    (other ? `<input data-rs="rsixc" data-pick="index" data-pick-go="change" value="${esc(RS_INDICES[cur] ? "" : cur)}" placeholder="Type an index: Smallcap 250, CPSE, Nifty 200…" autocomplete="off" spellcheck="false" aria-label="Index">` : "") + (K.rsMsg ? `<em>${esc(K.rsMsg)}</em>` : "");
 }
 function rsBar() { const el = document.querySelector(".pc-rs"); if (el) el.innerHTML = rsBarHtml(); }
 function proChart(sym, h) {
@@ -275,7 +287,7 @@ export function chartPayload(Hf, ixH, label) {               // chart_engine.bui
   return P;
 }
 function chartDoc(sym, Hf) {
-  const label = rsLabel(), ixH = ((S.sk.rsIx || {})[label] || {}).h || null, P = chartPayload(Hf, ixH, label);
+  const label = rsLabel(), ixH = ((S.sk.rsIx || {})[label] || {}).h || null, P = chartPayload(Hf, ixH, SY.indexName(label) || label);
   return S.sk.tpl.replace("__LIB__", LIB).replace("__PAYLOAD__", JSON.stringify(P || {}).replace(/<\//g, "<\\/")).replace("__SYM__", JSON.stringify(sym).replace(/<\//g, "<\\/")).replace("__MODE__", "chart").replace("__RANGE__", "6M");
 }
 
@@ -310,7 +322,7 @@ function controls(code, C) {
   if (code === "MF") return `<div class="rs-ctl">${seg("mfc", ["Mutual funds", "All domestic institutions", "Foreign institutions"], o.mfc || "Mutual funds")}${seg("mfp", ["Quarterly", "Yearly"], o.mfp || "Quarterly")}</div>`;
   if (code === "DLV") return `<div class="rs-ctl">${seg("dlv", ["Daily", "Weekly", "Monthly"], o.dlv || "Weekly")}${seg("dlvn", [60, 120, 250], o.dlvn || 60, (v) => `Last ${v} sessions`)}</div>`;
   if (code === "HP") return seg("hp", ["1M", "3M", "6M", "1Y", "5Y"], o.hp || "3M");
-  if (code === "COMP") return `<div class="rs-ctl"><input class="rs-in" data-rs="compq" value="${esc(o.compq ?? defaultComp(C.sym))}" placeholder="Symbols or indices, comma separated: TCS, INFY, NIFTY 500, NIFTY IT">${seg("comprng", ["3M", "6M", "1Y", "2Y"], o.comprng || "1Y")}</div>`;
+  if (code === "COMP") return `<div class="rs-ctl"><input class="rs-in" data-rs="compq" data-pick="multi" data-pick-extra="${esc(Object.keys(RS_INDICES).join("|"))}" value="${esc(o.compq ?? defaultComp(C.sym))}" placeholder="Symbols or indices, comma separated: TCS, INFY, NIFTY 500, NIFTY IT">${seg("comprng", ["3M", "6M", "1Y", "2Y"], o.comprng || "1Y")}</div>`;
   if (code === "BETA") return `<div class="rs-ctl">${seg("betaix", ["NIFTY 500", "NIFTY 50"], o.betaix || "NIFTY 500")}${seg("betawin", ["1Y", "2Y"], o.betawin || "1Y")}</div>`;
   if (code === "CN") return `<input class="rs-in" data-rs="newsq" value="${esc(o.newsq || "")}" placeholder="Filter headlines… e.g. results, order, merger">`;
   return "";

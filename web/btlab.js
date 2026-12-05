@@ -86,11 +86,10 @@ function runBar() {
   return `<button class="btn pri full" data-act="bxrun"${ready && !X.busy ? "" : " disabled"}>${X.busy ? "Testing…" : "Run backtest"}</button>${X.busy ? `<div class="mini" id="bx-prog">${esc(X.prog)}</div>` : !ready ? `<div class="mini">To run: ${esc(need)}.</div>` : ""}`;
 }
 function controls() {
-  const X = S.bx, r = reading(), opts = options();
+  const X = S.bx, r = reading();
   const chips = X.items.map(([lab]) => `<span class="bx-chip">${esc(lab)}<button data-act="bxdel" data-v="${esc(lab)}" aria-label="Remove ${esc(lab)}">✕</button></span>`).join("");
   return `<div class="card pad bx-card"><div class="bx-h"><em>1</em>What do you want to test on?</div><div class="bx-d">Type a stock symbol or an index name and press Enter. You can add more than one (up to ${MAX_ITEMS}).</div>
-      <div class="bx-pick">${chips}<input data-bx="q" list="bx-opts" value="${esc(X.q)}" placeholder="${X.items.length ? "Add another…" : "Search: RELIANCE, TCS, NIFTY 50, BANK NIFTY …"}" autocapitalize="characters" spellcheck="false" autocomplete="off"${X.items.length >= MAX_ITEMS ? " disabled" : ""}><button class="btn sm" data-act="bxadd">Add</button></div>
-      <datalist id="bx-opts">${opts.map((o) => `<option value="${esc(o)}">`).join("")}</datalist>
+      <div class="bx-pick">${chips}<input data-bx="q" data-pick="multi" data-pick-extra="${esc(Object.keys(INDICES).join("|"))}" value="${esc(X.q)}" placeholder="${X.items.length ? "Add another…" : "Search: RELIANCE, TCS, NIFTY 50, BANK NIFTY …"}" autocapitalize="characters" spellcheck="false" autocomplete="off"${X.items.length >= MAX_ITEMS ? " disabled" : ""}><button class="btn sm" data-act="bxadd">Add</button></div>
       ${X.bad.length ? `<div class="mini am">Not a symbol I can use: ${esc(X.bad.join(", "))}. Use the NSE symbol, for example TMPV or M&amp;M.</div>` : ""}</div>
     <div class="card pad bx-card"><div class="bx-h"><em>2</em>Write your setup</div><div class="bx-d">In your own words, one idea per line or separated by commas: when to buy, where the stop goes, when to exit.</div>
       <textarea data-bx="text" rows="7" placeholder="Example:&#10;Close above 50 EMA and 200 SMA&#10;Breakout of 20 day high with volume 1.5x average&#10;Stop loss at signal candle low&#10;Exit when close below 21 EMA">${esc(X.text)}</textarea>

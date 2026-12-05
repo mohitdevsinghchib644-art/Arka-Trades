@@ -16,6 +16,8 @@ import * as BR from "./brief.js";
 import * as AC from "./account.js";
 import * as AL from "./alerts.js";
 import * as OF from "./oflow.js";
+import * as SY from "./symbols.js";                       // stage 66: the whole NSE list, searched in the browser
+import "./sympick.js";                                    // stage 66: the suggestion list under every stock box
 const CLASSIC = "https://arka-trades-1.streamlit.app";       // the Streamlit app, for sections that have not moved yet
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -212,11 +214,12 @@ function paintStrip() {
   STRIP.forEach(([, sym]) => { const v = before[sym]; if (v != null && stripLast[sym] != null && v !== stripLast[sym]) { const x = el.querySelector(`[data-sx="${sym}"]`); if (x) x.classList.add("flash"); } stripLast[sym] = v; });
 }
 let busyN = 0, busyT = 0;
-const quietApi = /^\/api\/(angel|quotes|alerts|tape|me\b)/;          // background polling never shows the loading line
+const quietApi = /^\/api\/(angel|quotes|alerts|tape|symbols|me\b)/;          // background polling never shows the loading line
 function busy(d) { busyN = Math.max(0, busyN + d); clearTimeout(busyT); if (busyN) busyT = setTimeout(() => document.body.classList.add("busy"), 180); else document.body.classList.remove("busy"); }
 
 // ── painting ──
 function renderShell() {
+  SY.load();                                                // stage 66: fetch the NSE list once after sign-in (a copy is kept on this device)
   const open = marketOpen();
   $("#app").innerHTML = `<div class="shell${navMini() ? " navmini" : ""}"><div id="busy" aria-hidden="true"></div>
     <header class="top"><a class="brand" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
@@ -228,7 +231,7 @@ function renderShell() {
     <nav class="nav"><a class="brand only-d" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
       ${NAVG.map(([g, keys]) => (g ? `<div class="navg">${g}</div>` : "") + keys.filter((k) => k !== "portfolio" || isAdmin()).map((k) => { const [, n, d, mob] = TABS.find((t) => t[0] === k); return `<a href="#/${k}" data-tab="${k}" data-tip="${n}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`; }).join("")).join("")}
       <button class="navx only-d" data-act="navmini" aria-label="Collapse or expand the side bar" title="Collapse or expand the side bar ( [ )"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span>Collapse</span><kbd>[</kbd></button>
-      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 65</div></nav></div>`;
+      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 66</div></nav></div>`;
 }
 function paint() {
   const main = $("#main"); if (!main || !S.me) return;
@@ -290,7 +293,7 @@ function field(label, name, value, attrs = "") { return `<label class="f"><span>
 function buyForm() {
   $("#sheet").innerHTML = `<div class="scrim" data-act="close"></div><section class="sheet" role="dialog" aria-label="Add a buy"><div class="grab"></div>
     <div class="hd"><div><h1>Add a buy</h1><small>A purchase you made, so the app can track its profit.</small></div><button class="ib" data-act="close" aria-label="Close">${icon('<path d="M6 6l12 12M18 6 6 18"/>')}</button></div>
-    <form id="buy" class="form">${field("Stock (NSE ticker)", "sym", S.sheet.sym || "", 'placeholder="TCS" autocapitalize="characters" autocomplete="off" required')}
+    <form id="buy" class="form">${field("Stock (NSE ticker)", "sym", S.sheet.sym || "", 'placeholder="TCS or a company name" autocomplete="off" data-pick="stock" required')}
       <div class="g2">${field("Shares", "qty", "", 'inputmode="decimal" placeholder="10" required')}${field("Price paid (₹)", "price", "", 'inputmode="decimal" placeholder="3000" required')}</div>
       ${field("Buy date", "date", todayStr(), 'type="date" max="' + todayStr() + '"')}${field("Note (optional)", "note", "", 'placeholder="Why you bought it" maxlength="200"')}
       ${S.pf.can_book ? `<label class="f"><span>Book (optional)</span><input name="book" list="buy-books" value="${esc(S.pf.book !== "All books" ? S.pf.book : "Main")}" maxlength="24"><datalist id="buy-books">${PFV.books().map((b) => `<option>${esc(b)}</option>`).join("")}</datalist></label>` : ""}
@@ -336,18 +339,16 @@ function paintDrop() {
   const el = $("#drop") || $("#mdrop"); if (!el) return;
   const r = S.results;
   const pg = S.pageHits || [];                          // stage 64: pages match too, so the box doubles as a quick way to jump anywhere
-  el.innerHTML = r == null ? "" : `<div class="drop" role="listbox">${pg.length ? `<div class="dh">Pages</div>${pg.map(([k, n, d]) => `<a class="dpg" href="#/${k}" role="option">${icon(d)}<b>${esc(n)}</b><small>Go to page</small></a>`).join("")}${r.length ? '<div class="dh">Stocks</div>' : ""}` : ""}${r.length ? r.map((x) => `<button data-sym="${esc(x.sym)}" data-fromsearch="1" role="option"><b>${esc(x.sym)}</b><small>${esc(x.name)}</small></button>`).join("") : pg.length ? ""
-    : '<div class="mu">No NSE stock found. Try the ticker, for example HDFCBANK.</div>'}</div>`;
+  el.innerHTML = r == null ? "" : `<div class="drop" role="listbox">${pg.length ? `<div class="dh">Pages</div>${pg.map(([k, n, d]) => `<a class="dpg" href="#/${k}" role="option">${icon(d)}<b>${esc(n)}</b><small>Go to page</small></a>`).join("")}${r.length ? '<div class="dh">Stocks</div>' : ""}` : ""}${r.length ? r.map((x) => `<button class="dsy" data-sym="${esc(x.s)}" data-fromsearch="1" role="option">${SY.rowHtml(x, S.sq || "")}</button>`).join("") : pg.length ? ""
+    : SY.ready() ? `<div class="mu">Nothing on NSE matches “${esc(S.sq || "")}”. Try the ticker or the first word of the company name.</div>` : '<div class="mu">Loading the NSE list…</div>'}</div>`;
+  const first = el.querySelector(".drop a, .drop button"); if (first) first.classList.add("act");      // Enter opens the first match
 }
-function onSearch(v) {
-  clearTimeout(searchTimer);
-  if (v.trim().length < 2) { S.results = null; S.pageHits = []; paintDrop(); return; }
-  const lv = v.trim().toLowerCase(); S.pageHits = TABS.filter(([k, n]) => k !== "more" && (k !== "portfolio" || isAdmin()) && (n.toLowerCase().startsWith(lv) || n.toLowerCase().split(" ").some((w) => w.startsWith(lv)))).slice(0, 4);
-  if (S.pageHits.length && S.results == null) { S.results = []; paintDrop(); }
-  const seq = ++searchSeq;
-  searchTimer = setTimeout(async () => {
-    try { const d = await api("/api/search?q=" + encodeURIComponent(v.trim())); if (seq === searchSeq) { S.results = d.results || []; paintDrop(); } } catch { /* ignore */ }
-  }, 220);
+function onSearch(v) {                                     // stage 66: matched in the browser against every NSE symbol and company name, as you type
+  clearTimeout(searchTimer); S.sq = v.trim();
+  if (!S.sq) { S.results = null; S.pageHits = []; paintDrop(); return; }
+  const lv = S.sq.toLowerCase(); S.pageHits = lv.length < 2 ? [] : TABS.filter(([k, n]) => k !== "more" && (k !== "portfolio" || isAdmin()) && (n.toLowerCase().startsWith(lv) || n.toLowerCase().split(" ").some((w) => w.startsWith(lv)))).slice(0, 4);
+  if (!SY.ready()) { const seq = ++searchSeq; SY.load().then(() => { if (seq === searchSeq && S.sq === v.trim()) onSearch(v); }); }
+  S.results = SY.find(S.sq, { limit: S.pageHits.length ? 6 : 8 }); paintDrop();
 }
 function toggleMobileSearch(on) {
   S.searching = on; S.results = null;

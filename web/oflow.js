@@ -171,7 +171,7 @@ export function act(name, el) {
 const SER = { FUT: "index futures", BE: "trade-to-trade", BZ: "trade-to-trade", SM: "SME", ST: "SME", SZ: "SME" };
 const sugHtml = (hits) => hits.map((h) => `<button type="button" data-act="ofpick" data-s="${esc(h.s)}"><b>${esc(h.s)}</b>${h.t ? `<small>${esc(SER[h.t] || h.t)}</small>` : ""}</button>`).join("");
 let sugT = 0, sugN = 0;
-export function type(el) {                                    // suggestions under the ticker box while typing: tickers that start with, or contain, the letters
+export function type(el) {                                    // stage 66: the suggestions now come from sympick.js (every NSE share with its company name, matched in the browser)
   const q = el.value.toUpperCase().replace(/[^A-Z0-9&_-]/g, ""), box = document.getElementById("of-sug"); clearTimeout(sugT); if (!box) return; if (q.length < 2) { box.innerHTML = ""; return; }
   sugT = setTimeout(async () => { const n = ++sugN; try { const d = await api("/api/angel?op=find&q=" + encodeURIComponent(q)); if (n !== sugN || !document.getElementById("of-sug")) return; document.getElementById("of-sug").innerHTML = d.hits && d.hits.length ? sugHtml(d.hits) : `<span>No NSE ticker has “${esc(q)}” in it</span>`; } catch { /* the box simply stays empty */ } }, 140);
 }
@@ -340,7 +340,7 @@ const EVN = { ABS: "Absorption", REJ: "Rejection", EXH: "Exhaustion", TRAP: "Tra
 export function page() {
   if (!ST.timer) ST.timer = setInterval(tick, 1000);
   const daily = ST.tf === "1D", RG = daily ? RANGES.day : RANGES.intra, live = ST.view === "live";
-  const find = `<form id="offind" class="of-find"><input name="sym" value="${esc(ST.sym)}" placeholder="NSE ticker, for example SBIN" aria-label="NSE ticker" autocomplete="off" spellcheck="false" autocapitalize="characters"><button class="btn pri" type="submit">Open</button><div id="of-sug" class="of-sug" role="listbox" aria-label="Matching tickers"></div></form>`;
+  const find = `<form id="offind" class="of-find"><input name="sym" value="${esc(ST.sym)}" placeholder="Ticker or company, for example SBIN or State Bank" aria-label="NSE ticker or company" autocomplete="off" spellcheck="false" data-pick="flow" data-pick-go="submit"><button class="btn pri" type="submit">Open</button></form>`;
   const head = `<div class="hd"><div><h1>Order flow</h1><div class="sub">Session profiles, Market Profile letters, volume heatmap, footprint, VWAP, key levels and a live tape, for any NSE share</div></div></div>`;
   if (!ST.sym) return `<div class="of">${head}<div class="ctl of-bar">${find}</div>${chips()}${(loadScan(), scanHtml())}</div>`;
   const bar = `<div class="ctl of-bar">${find}<div class="seg of-vw" role="group" aria-label="View">${VIEWS.map(([k, l]) => `<button class="${k === ST.view ? "on" : ""}" data-act="ofview" data-v="${k}" aria-pressed="${k === ST.view}">${l}${k === "live" && mktOpen() ? '<i class="of-rec"></i>' : ""}</button>`).join("")}</div>
