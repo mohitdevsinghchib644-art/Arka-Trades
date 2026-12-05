@@ -5,13 +5,14 @@
 #   Regime       market_export.py regime   regime_engine.py for Nifty 500, Nifty 200 and Nifty 100
 #   Money flow   market_export.py flow     money_flow.py + arka_flow: ranking, every model setting, its test, sectors, FPI fortnights
 #   Names        market_export.py names    NSE company names by symbol, for news tagging
+#   Surveillance market_export.py surv     NSE's daily surveillance file (REG1_IND): ASM, GSM, ESM, insolvency and other flags (stage 70)
 #   Deliveries   market_export.py delivery NSE delivered vs traded quantity per stock, last 260 sessions (only new days are fetched)
 #
 # The "market-data" branch holds only the latest files (it is replaced on every run), so the main branch stays small and
 # Cloudflare does not rebuild the site for data. If one step fails, the other's new files are still published and the
 # failed one keeps yesterday's file.
 #
-# Where the data comes from (free and public): NSE index member lists, Yahoo Finance daily prices, NSDL FPI reports.
+# Where the data comes from (free and public): NSE index member lists and surveillance file, Yahoo Finance daily prices, NSDL FPI reports.
 # No secrets needed.
 #
 # First time: Actions tab -> "Market data" -> "Run workflow". It takes about 30 minutes.
@@ -63,6 +64,10 @@ jobs:
       - name: Company names
         continue-on-error: true
         run: python market_export.py names --out "$OUT"
+
+      - name: NSE surveillance flags
+        continue-on-error: true
+        run: python market_export.py surv --out "$OUT"
 
       - name: Deliveries
         continue-on-error: true
