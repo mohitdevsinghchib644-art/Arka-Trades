@@ -1643,20 +1643,22 @@ body.busy #busy{opacity:1} body.busy #busy::before{animation:busy64 1.1s var(--e
   .ws{display:block;height:auto} .ws-c{height:min(64vh,540px);margin-bottom:12px} .ws-d{overflow:visible} .dk-t{position:sticky;top:56px;z-index:5;background:var(--s1);border-radius:12px 12px 0 0} .dk-b{overflow:visible}
 }
 
+/* stage 70 fix: these rules are for the floating list (#sp) only. As ".sp" they also caught the older ".sp" spacers (top bar, toolbars) and the Home
+   index sparklines, which then floated over the prices. */
 /* ══════════ Stage 66 · stock suggestions: one look in the top search and under every stock box ══════════ */
-.sp{position:fixed;z-index:120;max-height:min(440px,62vh);overflow-y:auto;overscroll-behavior:contain;background:#161A21;border:1px solid var(--line2);border-radius:12px;padding:5px;
+#sp{position:fixed;z-index:120;max-height:min(440px,62vh);overflow-y:auto;overscroll-behavior:contain;background:#161A21;border:1px solid var(--line2);border-radius:12px;padding:5px;
   box-shadow:0 18px 48px rgba(0,0,0,.55),0 2px 6px rgba(0,0,0,.35);animation:pop64 .14s var(--ease)}
-.sp[hidden]{display:none}
-.sp button,.drop button.dsy{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;column-gap:10px;width:100%;min-height:40px;padding:7px 11px;border:0;border-radius:8px;
+#sp[hidden]{display:none}
+#sp button,.drop button.dsy{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;column-gap:10px;width:100%;min-height:40px;padding:7px 11px;border:0;border-radius:8px;
   text-align:left;color:var(--tx2);font-size:13px;line-height:1.3;background:transparent;cursor:pointer}
-.sp button b,.drop button.dsy b{font-weight:600;color:var(--tx);font-size:13.5px;letter-spacing:.01em;white-space:nowrap}
-.sp mark,.drop mark{background:transparent;color:var(--amber);font-weight:700}
+#sp button b,.drop button.dsy b{font-weight:600;color:var(--tx);font-size:13.5px;letter-spacing:.01em;white-space:nowrap}
+#sp mark,.drop mark{background:transparent;color:var(--amber);font-weight:700}
 .spn{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--tx3);font-size:12.5px}
 .spo{font-style:normal;font-size:11px;font-weight:550;color:var(--amber);background:rgba(245,165,36,.1);border-radius:999px;padding:1px 7px;white-space:nowrap}
 .spk{font-style:normal;font-size:10.5px;font-weight:600;color:var(--tx3);border:1px solid var(--line2);border-radius:5px;padding:0 5px;line-height:16px;white-space:nowrap}
-.sp button.on,.drop button.dsy.act{background:var(--s3)}
-@media (hover:hover){.sp button:hover{background:var(--s3)}}
-.sp button:active{transform:scale(.985)}
+#sp button.on,.drop button.dsy.act{background:var(--s3)}
+@media (hover:hover){#sp button:hover{background:var(--s3)}}
+#sp button:active{transform:scale(.985)}
 .sph{padding:10px 12px;color:var(--tx3);font-size:12.5px;line-height:1.5}
 @media (max-width:699px){.sp button,.drop button.dsy{min-height:46px}.spo{display:none}}
 
@@ -1732,7 +1734,7 @@ body.busy #busy{opacity:1} body.busy #busy::before{animation:busy64 1.1s var(--e
 .sv{display:inline-block;font-style:normal;font-size:10.5px;font-weight:650;letter-spacing:.01em;line-height:16px;padding:0 6px;border-radius:5px;white-space:nowrap;vertical-align:1px;margin-left:6px;cursor:help}
 .sv0{color:#FF8A8F;background:rgba(242,85,90,.14);box-shadow:inset 0 0 0 1px rgba(242,85,90,.32)}
 .sv1{color:var(--amber);background:rgba(245,165,36,.11);box-shadow:inset 0 0 0 1px rgba(245,165,36,.28)}
-.drop .sv,.sp .sv{margin-left:0}
+.drop .sv,#sp .sv{margin-left:0}
 .wl-st b .sv{font-size:10px;line-height:15px}
 .sv-card .sw-h span a{color:var(--tx3);text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:2px}
 .sv-card .sw-h span a:hover{color:var(--tx)}

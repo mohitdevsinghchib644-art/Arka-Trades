@@ -234,7 +234,7 @@ function renderShell() {
     <nav class="nav"><a class="brand only-d" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
       ${NAVG.map(([g, keys]) => (g ? `<div class="navg">${g}</div>` : "") + keys.filter((k) => k !== "portfolio" || isAdmin()).map((k) => { const [, n, d, mob] = TABS.find((t) => t[0] === k); return `<a href="#/${k}" data-tab="${k}" data-tip="${n}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`; }).join("")).join("")}
       <button class="navx only-d" data-act="navmini" aria-label="Collapse or expand the side bar" title="Collapse or expand the side bar ( [ )"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span>Collapse</span><kbd>[</kbd></button>
-      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 70</div></nav></div>`;
+      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 70.1</div></nav></div>`;
 }
 function paint() {
   const main = $("#main"); if (!main || !S.me) return;
@@ -403,7 +403,11 @@ function onSearch(v) {                                     // stage 66: matched 
   }
   S.backup = false;
   S.cmds = SY.ready() ? cmdRows(S.sq) : [];
-  S.results = S.cmds.length && S.cmds[0].help ? [] : SY.find(S.sq, { limit: S.pageHits.length ? 6 : 8 }); paintDrop();
+  S.results = S.cmds.length && S.cmds[0].help ? [] : SY.find(S.sq, { limit: S.pageHits.length ? 6 : 8 });
+  if (SY.ready() && !S.cmds.length && !S.results.length && /\s/.test(S.sq)) {     // stage 70 fix: half-typed command ("sbin fl"): keep showing the share, not "nothing matches"
+    let head = S.sq; while (!S.results.length && /\s/.test(head)) { head = head.replace(/\s+\S*$/, ""); S.results = SY.find(head, { limit: S.pageHits.length ? 6 : 8 }); }
+  }
+  paintDrop();
 }
 function toggleMobileSearch(on) {
   S.searching = on; S.results = null;
