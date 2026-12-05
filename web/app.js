@@ -18,6 +18,7 @@ import * as AL from "./alerts.js";
 import * as OF from "./oflow.js";
 import * as SY from "./symbols.js";                       // stage 66: the whole NSE list, searched in the browser
 import { morph } from "./dom.js";                         // stage 67: every page updates in place
+import { resolveCode, FN } from "./research.js";          // stage 68: research screen codes in the command bar
 import "./sympick.js";                                    // stage 66: the suggestion list under every stock box
 const CLASSIC = "https://arka-trades-1.streamlit.app";       // the Streamlit app, for sections that have not moved yet
 const $ = (s) => document.querySelector(s);
@@ -224,7 +225,7 @@ function renderShell() {
   const open = marketOpen();
   $("#app").innerHTML = `<div class="shell${navMini() ? " navmini" : ""}"><div id="busy" aria-hidden="true"></div>
     <header class="top"><a class="brand" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
-      <div class="field only-d"><svg viewBox="0 0 24 24">${SEARCH_I}</svg><input id="q" placeholder="Search a stock" aria-label="Search a stock" autocomplete="off" spellcheck="false"><span class="kbd" aria-hidden="true"><kbd>/</kbd></span><div id="drop"></div></div>
+      <div class="field only-d"><svg viewBox="0 0 24 24">${SEARCH_I}</svg><input id="q" placeholder="Search, or a share and a command: sbin flow" aria-label="Search a stock" autocomplete="off" spellcheck="false"><span class="kbd" aria-hidden="true"><kbd>/</kbd></span><div id="drop"></div></div>
       <div class="mstrip only-d" id="mstrip" aria-label="Indices">${stripHtml()}</div>
       <span class="sp"></span><span class="mk ${open ? "on" : ""}"><b></b><span class="mkl"><em>Market </em>${open ? "open" : "closed"}</span>${S.live ? '<i class="lv" title="Share and index prices are live from Angel One">Live</i>' : ""}</span>
       ${AL.bell()}<button class="ib only-m" data-act="search" aria-label="Search">${icon(SEARCH_I)}</button></header>
@@ -232,7 +233,7 @@ function renderShell() {
     <nav class="nav"><a class="brand only-d" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
       ${NAVG.map(([g, keys]) => (g ? `<div class="navg">${g}</div>` : "") + keys.filter((k) => k !== "portfolio" || isAdmin()).map((k) => { const [, n, d, mob] = TABS.find((t) => t[0] === k); return `<a href="#/${k}" data-tab="${k}" data-tip="${n}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`; }).join("")).join("")}
       <button class="navx only-d" data-act="navmini" aria-label="Collapse or expand the side bar" title="Collapse or expand the side bar ( [ )"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span>Collapse</span><kbd>[</kbd></button>
-      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 67</div></nav></div>`;
+      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 68</div></nav></div>`;
 }
 function paint() {
   const main = $("#main"); if (!main || !S.me) return;
@@ -341,32 +342,69 @@ function paintSheet() {
 // ── search ──
 let searchTimer = 0, searchSeq = 0;
 function paintDrop() {
-  const el = $("#drop") || $("#mdrop"); if (!el) return;
+  const el = (S.searching && $("#mdrop")) || $("#drop") || $("#mdrop"); if (!el) return;   // stage 68 fix: on a phone the list goes under the phone search box (it went into the hidden desktop one)
   const r = S.results;
   const pg = S.pageHits || [];                          // stage 64: pages match too, so the box doubles as a quick way to jump anywhere
-  el.innerHTML = r == null ? "" : `<div class="drop" role="listbox">${pg.length ? `<div class="dh">Pages</div>${pg.map(([k, n, d]) => `<a class="dpg" href="#/${k}" role="option">${icon(d)}<b>${esc(n)}</b><small>Go to page</small></a>`).join("")}${r.length ? '<div class="dh">Stocks</div>' : ""}` : ""}${r.length ? r.map((x) => `<button class="dsy" data-sym="${esc(x.s)}" data-fromsearch="1" role="option">${SY.rowHtml(x, S.sq || "")}</button>`).join("") : pg.length ? ""
+  const cm = S.cmds || [], strong = r && r[0] && r[0].v >= 760 && !(cm[0] && cm[0].h && cm[0].h.s === r[0].s), cmH = cm.length ? `<div class="dh">${cm[0].help ? "Commands" : "Do"}</div>${cm.map(cmdHtml).join("")}` : "";
+  const qa = r && r.length && !cm.length && r[0].v >= 820 ? `<div class="dqa" aria-label="Quick actions for ${esc(r[0].s)}">${[["flow", "Order flow"], ["ai", "Arka AI"], ["watch", "+ Watchlist"], ["note", "Alerts"]].map(([k, l]) => `<button data-act="cmd" data-v="${k}" data-s="${esc(r[0].s)}">${l}</button>`).join("")}</div>` : "";
+  el.innerHTML = r == null ? "" : `<div class="drop" role="listbox">${!strong ? cmH : ""}${pg.length ? `<div class="dh">Pages</div>${pg.map(([k, n, d]) => `<a class="dpg" href="#/${k}" role="option">${icon(d)}<b>${esc(n)}</b><small>Go to page</small></a>`).join("")}${r.length ? '<div class="dh">Stocks</div>' : ""}` : ""}${r.length ? r.map((x, i) => `<button class="dsy" data-sym="${esc(x.s)}" data-fromsearch="1" role="option">${SY.rowHtml(x, S.sq || "")}</button>${i === 0 ? qa : ""}`).join("") + (strong ? cmH : "") : pg.length || cm.length ? (strong ? cmH : "")
     : SY.ready() ? `<div class="mu">Nothing on NSE matches “${esc(S.sq || "")}”. Try the ticker or the first word of the company name.</div>` : '<div class="mu">Loading the NSE list…</div>'}</div>`;
   const first = el.querySelector(".drop a, .drop button"); if (first) first.classList.add("act");      // Enter opens the first match
+}
+// ── stage 68: the search box is also a command bar, as in Koyfin and Bloomberg: a share and what to do with it ("sbin flow", "add tcs", "infy val") ──
+const CMDS = [["flow", /^(of|flow|orderflow|footprint|tape|depth)$/i, "Order flow", "M4 20V10M9 20V4M14 20v-7M19 20v-4", false, "flow"], ["ai", /^(ai|arka|analyse|analyze)$/i, "Arka AI analysis", "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z", false, "ai"],
+  ["watch", /^(add|watch|wl|\+)$/i, "Add to watchlist", "M12 5v14M5 12h14", false, "add"], ["note", /^(alert|alerts|note|notes)$/i, "Note and alerts", "M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4", false, "alert"],
+  ["buy", /^buy$/i, "Add a buy", "M3 3h2l2 12h12l2-8H7", true, "buy"], ["chart", /^(chart|stock|s)$/i, "Stock page", "M3 17l5-6 4 3 4-7 5 5", false, "chart"]];
+function parseCmd(q) {                                       // -> { c: command row, code, rest } when the words hold a command, else null
+  const t = q.trim().split(/\s+/); if (t.length < 2) return null;
+  for (const c of CMDS) { if (c[4] && !isAdmin()) continue; if (c[1].test(t[0])) return { c, rest: t.slice(1).join(" ") }; if (c[1].test(t[t.length - 1])) return { c, rest: t.slice(0, -1).join(" ") }; }
+  const lc = resolveCode(t[t.length - 1]); if (lc) return { code: lc, rest: t.slice(0, -1).join(" ") };
+  const fc = resolveCode(t[0]); if (fc) return { code: fc, rest: t.slice(1).join(" ") };
+  return null;
+}
+function cmdRows(q) {                                         // the action rows for what was typed
+  if (/^(\?|help|commands?)$/i.test(q.trim())) return CMDS.filter((c) => !c[4] || isAdmin()).map((c) => ({ help: true, c }))      // a share's research screens answer to their codes too ("infy val", "sbin news")
+    .concat([{ help: true, c: [0, 0, "Research screens", "M4 19V5h16v14zM8 15V11M12 15V8M16 15v-2", 0, "val"], more: "news, fa, dvd, tech, seas…" }]);
+  const P = parseCmd(q); if (!P) return [];
+  const h = SY.find(P.rest, { limit: 1 })[0]; if (!h || h.v < 700) return [];
+  return [{ c: P.c, code: P.code, h }];
+}
+const cmdIcon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+function cmdHtml(r) {
+  if (r.help) return `<div class="dcm hlp">${cmdIcon(r.c[3])}<b>${esc(r.c[2])}</b><small>for example <kbd>sbin ${esc(r.c[5])}</kbd>${r.more ? ", also " + esc(r.more) : ""}</small></div>`;
+  const label = r.code ? `${(FN[r.code] || {}).name || r.code}` : r.c[2];
+  return `<button class="dcm" data-act="cmd" data-v="${r.code ? "code" : r.c[0]}" data-s="${esc(r.h.s)}"${r.code ? ` data-code="${esc(r.code)}"` : ""} role="option">${cmdIcon(r.code ? "M4 19V5h16v14zM8 15V11M12 15V8M16 15v-2" : r.c[3])}<b>${esc(label)}</b><small>${esc(r.h.s)}${r.h.n ? " · " + esc(r.h.n) : ""}${r.code ? " · research " + esc(r.code) : ""}</small><kbd>Enter</kbd></button>`;
+}
+export function runCmd(k, sym, code) {
+  sym = String(sym || "").toUpperCase(); if (!sym) return; endSearch(); const enc = encodeURIComponent(sym);
+  if (k === "flow") location.hash = "#/oflow/" + enc;
+  else if (k === "ai") location.hash = "#/arka/" + enc;
+  else if (k === "watch") addStock(sym);
+  else if (k === "note") openSheet(sym);
+  else if (k === "buy" && isAdmin()) { S.sheet = { form: "buy", sym }; paintSheet(); const i = $("#buy input[name=qty]"); if (i) i.focus(); }
+  else if (k === "code" && code) location.hash = `#/s/${enc}/${encodeURIComponent(code)}`;
+  else location.hash = "#/s/" + enc;
 }
 function onSearch(v) {                                     // stage 66: matched in the browser against every NSE symbol and company name, as you type
   clearTimeout(searchTimer); S.sq = v.trim();
   if (!S.sq) { S.results = null; S.pageHits = []; paintDrop(); return; }
   const lv = S.sq.toLowerCase(); S.pageHits = lv.length < 2 ? [] : TABS.filter(([k, n]) => k !== "more" && (k !== "portfolio" || isAdmin()) && (n.toLowerCase().startsWith(lv) || n.toLowerCase().split(" ").some((w) => w.startsWith(lv)))).slice(0, 4);
   if (!SY.ready()) { const seq = ++searchSeq; SY.load().then(() => { if (seq === searchSeq && S.sq === v.trim()) onSearch(v); }); }
-  S.results = SY.find(S.sq, { limit: S.pageHits.length ? 6 : 8 }); paintDrop();
+  S.cmds = SY.ready() ? cmdRows(S.sq) : [];
+  S.results = S.cmds.length && S.cmds[0].help ? [] : SY.find(S.sq, { limit: S.pageHits.length ? 6 : 8 }); paintDrop();
 }
 function toggleMobileSearch(on) {
   S.searching = on; S.results = null;
-  $("#msearch").innerHTML = on ? `<div style="padding:4px 16px 8px"><div class="field"><svg viewBox="0 0 24 24">${SEARCH_I}</svg><input id="mq" placeholder="Search a stock, for example TCS" autocomplete="off" spellcheck="false"><div id="mdrop"></div></div></div>` : "";
+  $("#msearch").innerHTML = on ? `<div style="padding:4px 16px 8px"><div class="field"><svg viewBox="0 0 24 24">${SEARCH_I}</svg><input id="mq" placeholder="A stock, or a stock and a command: sbin flow" autocomplete="off" spellcheck="false"><div id="mdrop"></div></div></div>` : "";
   if (on) $("#mq").focus();
 }
 function dropMove(dir) {                                   // arrow keys walk the results, Enter opens the highlighted one
-  const items = [...document.querySelectorAll(".drop a, .drop button")]; if (!items.length) return false;
+  const items = [...document.querySelectorAll(".drop a, .drop button:not(.dqa button)")]; if (!items.length) return false;   // stage 68: the quick-action pills are for a tap; arrows walk shares and actions
   let i = items.findIndex((x) => x.classList.contains("act")); if (i >= 0) items[i].classList.remove("act");
   i = dir === 0 ? Math.max(i, 0) : (i + dir + items.length) % items.length; items[i].classList.add("act"); items[i].scrollIntoView({ block: "nearest" });
   if (dir === 0) items[i].click(); return true;
 }
-function endSearch() { S.results = null; S.pageHits = []; paintDrop(); const q = $("#q"); if (q) q.value = ""; if (S.searching) toggleMobileSearch(false); }
+function endSearch() { S.results = null; S.pageHits = []; S.cmds = []; paintDrop(); const q = $("#q"); if (q) q.value = ""; if (S.searching) toggleMobileSearch(false); }
 
 // ── watchlist changes ──
 let toastTimer = 0;
@@ -508,6 +546,7 @@ document.addEventListener("click", async (e) => {
     if (act && act.startsWith("aa")) return AA.act(act, a);
     if (act && act.startsWith("br") && BR.act(act, a)) return;
     if (act && act.startsWith("ac") && AC.act(act, a)) return;
+    if (act === "cmd") return runCmd(a.dataset.v, a.dataset.s, a.dataset.code);
     if (act === "buyform") { S.sheet = { form: "buy", sym: a.dataset.s || "" }; paintSheet(); const i = $("#buy input[name=" + (a.dataset.s ? "qty" : "sym") + "]"); if (i) i.focus(); return; }
     if (act === "dellot") { if (!confirm("Delete this buy? This cannot be undone.")) return; try { await api("/api/portfolio?id=" + a.dataset.id, { method: "DELETE" }); toast("Buy deleted"); } catch (er) { toast(er.message); }
       await loadPortfolio(); return paintSheet(); }

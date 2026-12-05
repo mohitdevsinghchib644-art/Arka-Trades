@@ -143,9 +143,9 @@ const vixWord = (x) => (x < 13 ? "calm" : x < 18 ? "normal" : x < 24 ? "elevated
 // ── sections ──
 function pulse(M) {                                          // the top strip: GIFT Nifty and the four numbers that say how the Indian market is doing. Nothing moves.
   const g = S.hm.gift, tile = (label, v, c, sub, symb) => `<${symb ? `button data-sym="${esc(symb)}"` : "div"} class="hm-pl"><span>${label}</span><b>${v}</b><em class="${c}">${sub}</em></${symb ? "button" : "div"}>`;
-  const gift = !g ? tile("GIFT Nifty", '<i class="sk">00,000</i>', "mu", "loading") : g.ok ? tile("GIFT Nifty", num(g.price, 1), cl(g.chg), `${arrow(g.chg)} ${pts(g.pts, 1)} (${pct(g.chg)})`) : tile("GIFT Nifty", "—", "mu", "not available now");
+  const gift = !g ? tile("GIFT Nifty", '<i class="sk">00,000</i>', "mu", "loading") : g.ok ? tile("GIFT Nifty", num(g.price, 1), cl(g.chg), `${arrow(g.chg)} <i class="hm-pts">${pts(g.pts, 1)} </i>(${pct(g.chg)})`) : tile("GIFT Nifty", "—", "mu", "not available now");
   return `<div class="hm-pulse" aria-label="Market at a glance">${gift}${PULSE.map(([l, short]) => { const m = M[l], t = (ALL.find((a) => a[0] === l) || [, []])[1].find((x) => S.hm.ov[x] && S.hm.ov[x].ok);
-    return !m ? tile(short, '<i class="sk">00,000</i>', "mu", "loading") : tile(short, px(m.price, m.kind), cl(m.chg), `${arrow(m.chg)} ${pts(m.pts)} (${pct(m.chg)})`, t); }).join("")}</div>`;
+    return !m ? tile(short, '<i class="sk">00,000</i>', "mu", "loading") : tile(short, px(m.price, m.kind), cl(m.chg), `${arrow(m.chg)} <i class="hm-pts">${pts(m.pts)} </i>(${pct(m.chg)})`, t); }).join("")}</div>`;
 }
 function tape(M) {
   const items = TAPE.map((l) => [l, M[l]]).filter(([, m]) => m);
@@ -238,7 +238,7 @@ function rsi(c, n = 14) {                                    // Wilder RSI on da
   for (let i = 1; i < c.length; i++) { const d = c[i] - c[i - 1], u = Math.max(d, 0), w = Math.max(-d, 0); if (i === 1) { up = u; dn = w; } else { up = a * u + (1 - a) * up; dn = a * w + (1 - a) * dn; } }
   return dn === 0 ? 100 : 100 - 100 / (1 + up / dn);
 }
-function health(M, B) {
+function health(M, B, mini = false) {
   const ck = checks(M, B), mmi = S.hm.mmi || {}, v = M["India VIX"], n = M["NIFTY 50"];
   let top = empty("The trend checks need NIFTY 50 history. They retry automatically."), rows = "";
   if (ck.length) {
@@ -267,6 +267,7 @@ function health(M, B) {
   const sc = SECT.map(([l]) => M["SEC::" + l]).filter((x) => x && ok(x.chg)), up = sc.filter((x) => x.chg > 0.05).length;
   if (sc.length) kvs.push(kv("Sectors advancing", `<span class="${up * 2 > sc.length ? "up" : up * 2 < sc.length ? "dn" : ""}">${up}</span> of ${sc.length}`));
   const fx = M["USD / INR"]; if (fx && ok(fx.chg)) kvs.push(kv("USD / INR", `${num(fx.price, 2)} <span class="${cl(-fx.chg)}">${pct(fx.chg, 2)}</span>`));
+  if (mini) return card("Market health", `<button class="hm-more" data-act="hmgo" data-v="hm-health">All checks</button>`, top + `<div class="hm-g3">${g.join("").replace(/<small>Market mood<\/small>/g, "<small>Mood</small>")}</div>`, "hm-mini");   // the narrow tile has room for one word
   return card("Market health", "Trend, breadth and volatility", top + `<div class="hm-g3">${g.join("")}</div>` + rows + `<div class="hm-kvs">${kvs.join("")}</div>`);
 }
 function bench(M) {
@@ -275,8 +276,8 @@ function bench(M) {
     <div class="w"><span>1W<b class="${cl(m.w1)}">${pct(m.w1, 1)}</b></span><span>1M<b class="${cl(m.m1)}">${pct(m.m1, 1)}</b></span></div></button>`).join("");
   return out ? `<div class="hm-ixs">${out}</div>` : "";
 }
-function desk() {                                            // the Arka Model in brief
-  const d = S.md && S.md.d; if (!d) return "";
+function desk(mini = false) {                               // the Arka Model in brief
+  const d = S.md && S.md.d; if (!d) return mini ? card("Arka Model · next open", "", '<div class="sk" style="height:120px;border-radius:10px"></div>', "hm-mini") : "";
   const m = d.market, L = d.books.long, Sh = d.books.short, od = ordersOf(), f = (v, k = 1) => (ok(v) ? (v > 0 ? "+" : v < 0 ? "−" : "") + num(Math.abs(v), k) + "%" : "—");
   const pxs = (v) => (!ok(v) ? "—" : Math.abs(v) >= 5000 ? num(v, 0) : Math.abs(v) >= 100 ? num(v, 1) : num(v, 2)), bull = /bullish/i.test(m.regime), bear = /bearish|Distribution|volatility/i.test(m.regime);
   const nd = d.day && d.day.picks ? d.day.picks.length : 0, nl = d.day_long && d.day_long.picks ? d.day_long.picks.length : 0;     // intraday trades are separate lists from the swing trades
@@ -286,6 +287,7 @@ function desk() {                                            // the Arka Model i
   const b2 = `<div class="hm-vd"><b style="color:${bull ? GREEN : bear ? RED : AMBER}">${esc(m.regime)}</b><span>market state</span></div><div class="hm-kvs">${NC ? kv("NIFTY 50, next session", `<span style="color:${ncc}">${esc(ncw)}</span>`) + (ncu ? kv("Bullish · bearish calls right, 2025–26", `${num(ncu.bull.right, 0)}% · ${num(ncu.bear.right, 0)}%`) : "") : kv("NIFTY 50, next session", `<span style="color:${m.nifty_up ? GREEN : RED}">${m.nifty_up ? "tilt up" : "tilt down"}</span>`) + kv("That call has been right", num(m.nifty_rec.right, 1) + "% of days")}${kv("Long gauge · short gauge", `${L.gauge} · ${Sh.gauge}`)}</div>`;
   const ul = L.record.unseen || L.record.all, us = Sh.record.unseen || Sh.record.all;
   const b3 = `<div class="hm-vd"><b style="color:${ul.book.total > 0 ? GREEN : RED}">${f(ul.book.total)}</b><span>swing longs on unseen data, after costs</span></div><div class="hm-kvs">${kv("Swing shorts, same period", `<span style="color:${us.book.total > 0 ? GREEN : RED}">${f(us.book.total)}</span>`)}${kv("Period", `${nice(ul.from)} to ${nice(ul.to)}`)}${kv("Status", `long ${L.status === "live" ? "approved" : "in test"} · short ${Sh.status === "live" ? "approved" : "in test"}`)}</div>`;
+  if (mini) return card("Arka Model · next open", `<button class="hm-more" data-act="hmgo" data-v="hm-desk">Details</button>`, b1 + `<div class="hm-kvs">${kv("Market state", `<span style="color:${bull ? GREEN : bear ? RED : AMBER}">${esc(m.regime)}</span>`)}${NC ? kv("NIFTY 50, next session", `<span style="color:${ncc}">${esc(ncw)}</span>`) : ""}</div>`, "hm-mini");
   return sec("hm-desk", "Arka Model", "machine-learning desk for F&O stocks · full record in Signals") +
     `<div class="hm-g c3">${card("Signals for the next open", `Model run on ${nice(d.asof).replace(/ \d{4}$/, "")} close`, b1)}${card("Regime and NIFTY", "next sessions", b2)}${card("Record on unseen data", "walk-forward", b3)}</div>`;
 }
@@ -394,7 +396,8 @@ export function page() {
     : `<div class="hm-c"><div class="hm-empty" style="padding:16px"><b>Make this page yours.</b> Add your buys in Portfolio and the stocks you are stalking in Watchlist: your profit for the day, stops and prices then sit at the top of this page.</div></div>`;
   const nav = `<nav class="hm-nav only-m" aria-label="Home sections">${SECTIONS.map(([id, t]) => `<button class="${id === (S.hm.sec || SECTIONS[0][0]) ? "on" : ""}" data-act="hmgo" data-v="${id}">${t}</button>`).join("")}</nav>`;
   return `<div class="hm">${pulse(M)}${nav}<div id="hm-today">${header(M, B, Ss)}${bookBar(holds)}</div>
-    <div class="hm-g c75">${hero(M, Ss)}${health(M, B)}</div>${bench(M)}${desk()}
+    <div class="hm-dash">${hero(M, Ss)}<div class="hm-dr">${health(M, B, true)}${desk(true)}</div></div>${bench(M)}${desk()}
+    ${sec("hm-health", "Market health", "trend, breadth and volatility")}<div class="hm-g">${health(M, B)}</div>
     ${sec("hm-book", "Your book", "holdings and the stocks you are watching")}${book}
     ${sec("hm-lead", "Leadership", "sectors and stocks moving the market today")}
     <div class="hm-g c75">${card("Sectors", upN.length ? `${up} of ${upN.length} up · ranked by today` : "", sectors(M), "", true)}<div class="hm-stack">${card("Top movers", "NIFTY 50 · today", movers(), "", true)}${card("Sector rotation", rotR, rotB, "", true)}</div></div>
