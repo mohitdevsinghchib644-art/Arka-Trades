@@ -1,8 +1,11 @@
 """
-Arka Trades — market_export.py (v1.4)
+Arka Trades — market_export.py (v1.5)
 
 v1.4: NSE deliveries (python market_export.py delivery): delivered and traded quantity for every stock over the last 260 sessions,
       one small file per stock (dlv/SYMBOL.json), for the Research DLV, PB, SC and OV screens of the new app.
+
+v1.5: surv.json, NSE's surveillance flags for every security it flags (ASM, GSM, ESM, insolvency, pledge, cautionary criteria), from the daily
+      REG1_IND file, for the new app's search, watchlist, portfolio and stock page (stage 70).
 
 v1.3: names.json, NSE's company names by symbol (news tagging and filings in the new app).
 v1.2: Money flow (python market_export.py flow): the rotation engine of money_flow.py with the classic page's default data options
@@ -16,6 +19,7 @@ after the market closes.
 
     python market_export.py regime            # Regime for Nifty 500, Nifty 200 and Nifty 100
     python market_export.py names             # NSE company names by symbol (names.json)
+    python market_export.py surv              # NSE surveillance flags: ASM, GSM, ESM, insolvency… (surv.json, stage 70)
     python market_export.py delivery          # NSE deliveries per stock (dlv/SYMBOL.json), only new days are downloaded
     python market_export.py flow              # Money flow: flow.json (page), flow_sectors.json (sector view), flow_fpi.json
     python market_export.py regime --out DIR
@@ -506,6 +510,78 @@ def run_flow_all(out: Path, budget_s: float = 45 * 60) -> list:
     return written
 
 
+# ── stage 70: NSE surveillance flags (ASM, GSM, ESM, insolvency and the exchange's other cautionary flags) ──
+# NSE publishes REG1_INDDDMMYY.csv every evening on nsearchives (circular NSE/SURV/64924 and corrigendum 65097): one row per security,
+# a code per measure, 100 = not under it. Only the securities with at least one flag are kept, as short codes the app explains.
+SURV_URL = "https://nsearchives.nseindia.com/content/cm/REG1_IND{d}.csv"
+SURV_STAGED = {6: "G", 7: "L", 10: "S", 19: "E"}                   # GSM, long-term ASM, short-term ASM, ESM: the code is the stage
+SURV_VALUED = {8: "SMS", 9: "IRP", 11: "DEF", 12: "ICA"}           # unsolicited SMS, insolvency, default, inter-creditor agreement: the code says which step
+SURV_FLAG = {15: "PLG", 16: "APB", 17: "TPLG", 18: "SOC", 20: "LOSS", 21: "ENC", 22: "BZ", 23: "FEE", 25: "FOX"}
+
+
+def surv_from_csv(text: str) -> dict:
+    """{SYMBOL: {"f": "L2 LOSS C31", "s": series}} for every security NSE flags. Field numbers follow NSE's file structure (1 = ScripCode,
+    2 = Symbol, 5 = Series, 6 = GSM, …, 26-48 = cautionary criteria); a header row, short rows and blank fillers are skipped."""
+    import csv, io
+    out = {}
+    for row in csv.reader(io.StringIO(text)):
+        if len(row) < 25:
+            continue
+        f = {i + 1: (v or "").strip() for i, v in enumerate(row)}
+        sym = f[2].upper()
+        if not sym or sym == "SYMBOL" or not all(c.isalnum() or c in "&-_." for c in sym):
+            continue
+        codes = []
+        for i, k in SURV_STAGED.items():
+            if f.get(i, "100") not in ("", "100"):
+                codes.append(k + f[i])
+        for i, k in SURV_VALUED.items():
+            if f.get(i, "100") not in ("", "100"):
+                codes.append(k + f[i])
+        for i, k in SURV_FLAG.items():
+            if f.get(i, "100") not in ("", "100"):
+                codes.append(k)
+        for i in range(26, 49):
+            if f.get(i, "100") == "0":
+                codes.append(f"C{i}")
+        if codes:
+            out[sym] = {"f": " ".join(codes), "s": f.get(5, "")}
+    return out
+
+
+def run_surv(out: Path, today=None) -> list:
+    """surv.json from the newest REG1_IND file. The file appears in the evening for the next session, so dates from 4 days ahead back to
+    10 days ago are tried and the newest one found is used; if none can be read, yesterday's surv.json stays."""
+    import requests
+    from datetime import date, timedelta
+    out.mkdir(parents=True, exist_ok=True)
+    t0 = today or date.today()
+    for k in range(4, -11, -1):
+        d = t0 + timedelta(days=k)
+        if d.weekday() >= 5:
+            continue
+        url = SURV_URL.format(d=d.strftime("%d%m%y"))
+        try:
+            r = requests.get(url, headers={"User-Agent": qd.UA, "Accept": "text/csv,*/*", "Referer": "https://www.nseindia.com/"}, timeout=20)
+        except Exception as exc:
+            print(f"surveillance: {url} failed ({exc})", file=sys.stderr)
+            continue
+        if r.status_code != 200 or r.text.count("\n") < 50:
+            continue
+        flags = surv_from_csv(r.text)
+        rows = sum(1 for ln in r.text.splitlines() if ln.count(",") >= 24 and "symbol" not in ln.lower()[:40])   # data rows, not the header
+        if len(flags) < 20:                                             # NSE always flags hundreds; a short list means a broken file
+            print(f"surveillance: {url} had only {len(flags)} flagged rows, not used", file=sys.stderr)
+            continue
+        doc = {"asof": d.isoformat(), "file": url.rsplit("/", 1)[1], "rows": rows, "fetched": datetime.utcnow().strftime("%Y-%m-%dT%H:%MZ"),
+               "flags": {s: v["f"] for s, v in sorted(flags.items())}, "series": {s: v["s"] for s, v in sorted(flags.items()) if v["s"]}}
+        (out / "surv.json").write_text(json.dumps(doc, separators=(",", ":")))
+        print(f"surv.json: {len(flags)} of {rows} securities flagged, from {doc['file']}")
+        return ["surv.json"]
+    print("surveillance: no REG1_IND file could be read; yesterday's surv.json stays", file=sys.stderr)
+    return []
+
+
 def run_tokens(out: Path) -> list:
     """Angel One's symbol list, cut down to what the site needs: {SYMBOL: token} for NSE ordinary shares plus NIFTY and BANKNIFTY.
     The full file is tens of megabytes, far too big for the Worker to read, so it is reduced here every night."""
@@ -566,8 +642,8 @@ def run_tokens(out: Path) -> list:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["regime", "flow", "names", "delivery", "tokens"])
+    ap.add_argument("what", choices=["regime", "flow", "names", "delivery", "tokens", "surv"])
     ap.add_argument("--out", default=str(OUT))
     a = ap.parse_args()
-    got = {"regime": run_regime, "flow": run_flow_all, "names": run_names, "delivery": run_delivery, "tokens": run_tokens}[a.what](Path(a.out))
+    got = {"regime": run_regime, "flow": run_flow_all, "names": run_names, "delivery": run_delivery, "tokens": run_tokens, "surv": run_surv}[a.what](Path(a.out))
     sys.exit(0 if got else 1)
