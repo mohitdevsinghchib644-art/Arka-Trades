@@ -121,7 +121,7 @@ const ANGEL_IX = { "^NSEI": ["NIFTY50", "NIFTY"], "^NSEBANK": ["NIFTYBANK", "BAN
   "NIFTY_FIN_SERVICE.NS": ["NIFTYFINSERVICE", "NIFTYFINANCIALSERVICES", "FINNIFTY"], "NIFTY_PVT_BANK.NS": ["NIFTYPVTBANK", "NIFTYPRIVATEBANK"], "^CNXPSUBANK": ["NIFTYPSUBANK"], "^CNXIT": ["NIFTYIT"],
   "^CNXAUTO": ["NIFTYAUTO"], "^CNXFMCG": ["NIFTYFMCG"], "^CNXPHARMA": ["NIFTYPHARMA"], "^CNXMETAL": ["NIFTYMETAL"], "^CNXENERGY": ["NIFTYENERGY"], "^CNXREALTY": ["NIFTYREALTY"], "^CNXMEDIA": ["NIFTYMEDIA"],
   "^CNXINFRA": ["NIFTYINFRA", "NIFTYINFRASTRUCTURE"], "^CNXPSE": ["NIFTYPSE"], "^CNXCMDT": ["NIFTYCOMMODITIES"], "^CNXCONSUM": ["NIFTYCONSUMPTION", "NIFTYINDIACONSUMPTION"], "^CNXMNC": ["NIFTYMNC"], "^CNXSERVICE": ["NIFTYSERVSECTOR", "NIFTYSERVICESSECTOR"] };
-const angelToken = (T, sym) => { const names = ANGEL_IX[sym]; if (!names) return (T.s || {})[sym];
+const angelToken = (T, sym) => { const names = ANGEL_IX[sym]; if (!names) return (T.s || {})[sym] || (T.i || {})[String(sym).replace(/[^A-Z0-9]/g, "")] || null;      // stage 66: or any NSE index by its Angel One name
   for (const n of names) { const t = (T.i || {})[n] || (T.s || {})[n]; if (t) return t; } return ANGEL_FIX[sym] || null; };
 // Angel One's own published index tokens (SmartAPI forum announcement of the AMXIDX indices), used when the nightly symbol list has no index names yet.
 const ANGEL_FIX = { "^NSEI": "99926000", "^NSEBANK": "99926009", "^CRSMID": "99926011", "NIFTY_MIDCAP_100.NS": "99926011", "^NSMIDCP": "99926013", "^INDIAVIX": "99926017", "^CNXSC": "99926032", "NIFTY_SMLCAP_100.NS": "99926032" };
@@ -231,7 +231,8 @@ export async function angelApi(env, ctx, url) {
       const sym = (url.searchParams.get("s") || "").toUpperCase().trim(), iv = url.searchParams.get("i") || "FIVE_MINUTE"; if (!SYM_OK.test(sym) || !ANGEL_INT[iv]) return fail(400, "Which share and interval?");
       const fut = url.searchParams.get("x") === "fut", T = await angelTokens(env, ctx), FU = fut ? angelFut(T, sym, istNow().toISOString().slice(0, 10)) : null, tk = fut ? FU && FU.tk : T && angelToken(T, sym); if (!tk) return fail(404, fut ? FUT_MISS(sym) : "No Angel One token for " + sym + ".");
       const days = Math.max(1, Math.min(ANGEL_INT[iv], +url.searchParams.get("days") || 5)), ist = (ms) => new Date(ms + 19800000).toISOString().slice(0, 16).replace("T", " "), now = Date.now();
-      const rows = (await angelCall(env, ctx, "/rest/secure/angelbroking/historical/v1/getCandleData", { exchange: fut ? "NFO" : "NSE", symboltoken: String(tk), interval: iv, fromdate: ist(now - days * 86400000), todate: ist(now) })) || [];
+      const pull = async () => (await angelCall(env, ctx, "/rest/secure/angelbroking/historical/v1/getCandleData", { exchange: fut ? "NFO" : "NSE", symboltoken: String(tk), interval: iv, fromdate: ist(now - days * 86400000), todate: ist(now) })) || [];
+      const rows = iv === "ONE_DAY" && !fut ? (await cached(`angel-day/${tk}/${days}`, 900, async () => ({ rows: await pull() }), ctx, 86400)).rows || [] : await pull();      // stage 66: daily candles kept 15 minutes
       return json({ sym, interval: iv, ...(FU ? { fut: { exp: FU.exp, lot: FU.lot } } : {}), t: rows.map((r) => r[0]), o: rows.map((r) => r[1]), h: rows.map((r) => r[2]), l: rows.map((r) => r[3]), c: rows.map((r) => r[4]), v: rows.map((r) => r[5]) });
     }
   } catch (e) { return fail(502, String(e.message || e).slice(0, 160)); }
@@ -728,6 +729,49 @@ async function search(url, ctx) {
       .map((x) => ({ sym: x.symbol.replace(/\.NS$/, ""), name: x.longname || x.shortname || "" })).slice(0, 8);
     return json({ results });
   } catch { return json({ results: [], error: "Search is not available right now." }); }
+}
+
+// ── stage 66: every NSE share, ETF and index for the app's search, built from the Market data job's files (no call to NSE or Angel One from here) ──
+// The browser keeps the list and searches it itself, so suggestions appear as you type, with no round trip per key.
+const IX_NAMES = { NIFTY50: "Nifty 50", NIFTY: "Nifty 50", NIFTYBANK: "Nifty Bank", BANKNIFTY: "Nifty Bank", NIFTYFINSERVICE: "Nifty Financial Services", FINNIFTY: "Nifty Financial Services",
+  NIFTYMIDSELECT: "Nifty Midcap Select", MIDCPNIFTY: "Nifty Midcap Select", NIFTYNEXT50: "Nifty Next 50", NIFTYNXT50: "Nifty Next 50", INDIAVIX: "India VIX", NIFTY100: "Nifty 100", NIFTY200: "Nifty 200",
+  NIFTY500: "Nifty 500", NIFTYMIDCAP50: "Nifty Midcap 50", NIFTYMIDCAP100: "Nifty Midcap 100", NIFTYMIDCAP150: "Nifty Midcap 150", NIFTYSMLCAP50: "Nifty Smallcap 50", NIFTYSMLCAP100: "Nifty Smallcap 100",
+  NIFTYSMLCAP250: "Nifty Smallcap 250", NIFTYMIDSML400: "Nifty MidSmallcap 400", NIFTYAUTO: "Nifty Auto", NIFTYIT: "Nifty IT", NIFTYPHARMA: "Nifty Pharma", NIFTYFMCG: "Nifty FMCG", NIFTYMETAL: "Nifty Metal",
+  NIFTYENERGY: "Nifty Energy", NIFTYREALTY: "Nifty Realty", NIFTYMEDIA: "Nifty Media", NIFTYPSUBANK: "Nifty PSU Bank", NIFTYPVTBANK: "Nifty Private Bank", NIFTYINFRA: "Nifty Infrastructure",
+  NIFTYCOMMODITIES: "Nifty Commodities", NIFTYCONSUMPTION: "Nifty India Consumption", NIFTYCPSE: "Nifty CPSE", NIFTYPSE: "Nifty PSE", NIFTYMNC: "Nifty MNC", NIFTYSERVSECTOR: "Nifty Services Sector",
+  NIFTY100EQLWGT: "Nifty 100 Equal Weight", NIFTY50EQLWGT: "Nifty 50 Equal Weight", NIFTY100LIQ15: "Nifty 100 Liquid 15", NIFTYMIDLIQ15: "Nifty Midcap Liquid 15", NIFTY100LOWVOL30: "Nifty 100 Low Volatility 30",
+  NIFTY100QUALTY30: "Nifty 100 Quality 30", NIFTY200QUALTY30: "Nifty 200 Quality 30", NIFTY50VALUE20: "Nifty 50 Value 20", NIFTYALPHA50: "Nifty Alpha 50", NIFTYDIVOPPS50: "Nifty Dividend Opportunities 50",
+  NIFTYGROWSECT15: "Nifty Growth Sectors 15", NIFTY50DIVPOINT: "Nifty 50 Dividend Points" };
+const IX_SKIP = /^NIFTYGS|PR[12]X|TR[12]X|HANGSENG|BEESNAV/;          // bond, leveraged and inverse indices: nothing to compare a share with
+export function symbolsFrom(T, N = {}, F = new Set()) {
+  const rows = [], ser = T.t || {}, ix = [], seen = new Set();
+  for (const s of Object.keys(T.s || {}).sort()) {
+    if (s === "NIFTY" || s === "BANKNIFTY" || /NSETEST$|^DUMMY/.test(s) || !/^[A-Z0-9&_-]{1,24}$/.test(s)) continue;
+    const nm = String(N[s] || "").replace(/\s+/g, " ").trim(), t = ser[s] || "";
+    const etf = /\bETF\b|BeES\b|exchange traded/i.test(nm) || (!nm && /ETF|BEES/.test(s));
+    rows.push([s, nm, etf ? "ETF" : /^(SM|ST|SZ)$/.test(t) ? "SME" : t === "BE" || t === "BZ" ? "T2T" : "", F.has(s) ? 1 : 0]);
+  }
+  const keys = Object.keys(T.i || {}).sort((a, b) => (IX_NAMES[a] ? 0 : 1) - (IX_NAMES[b] ? 0 : 1) || a.length - b.length || (a < b ? -1 : 1));
+  for (const k of keys) { const tk = String(T.i[k]); if (seen.has(tk) || IX_SKIP.test(k)) continue; seen.add(tk);
+    ix.push([k, IX_NAMES[k] || ("Nifty " + k.replace(/^NIFTY/, "").replace(/([A-Z])(\d)/g, "$1 $2").replace(/(\d)([A-Z])/g, "$1 $2")).trim()]); }
+  ix.sort((a, b) => (a[1] < b[1] ? -1 : 1));
+  return { v: 1, built: T.built || "", n: rows.length, rows, ix, fut: Object.keys(T.f || {}).sort() };
+}
+export function nifty500(csv) {                          // the Symbol column of NSE's index file
+  const lines = String(csv || "").split(/\r?\n/).filter(Boolean); if (lines.length < 2) return new Set();
+  const head = lines[0].split(",").map((x) => x.trim().toLowerCase()), i = head.indexOf("symbol"); if (i < 0) return new Set();
+  return new Set(lines.slice(1).map((l) => (l.split(",")[i] || "").trim().toUpperCase()).filter(Boolean));
+}
+async function symbolsApi(env, ctx) {
+  try {
+    const v = await cached("symbols-v1", 6 * 3600, async () => {
+      const [tk, nm, n500] = await Promise.all([repoFile(env, ctx, "angel_tokens.json", 3600, "market-data"), repoFile(env, ctx, "names.json", 3600, "market-data"), repoFile(env, ctx, "data/ind_nifty500list.csv", 86400)]);
+      const T = (() => { try { return tk ? JSON.parse(tk) : null; } catch { return null; } })(); if (!T || !T.s) throw new Error("The ticker list is not ready: run the Market data job once.");
+      const N = (() => { try { return nm ? JSON.parse(nm) : {}; } catch { return {}; } })(), F = nifty500(n500);     // Nifty 500 shares come first when two match equally well
+      return symbolsFrom(T, N, F);
+    }, ctx, 7 * 86400);
+    return json(v, 200, { "cache-control": "private, max-age=21600" });
+  } catch (e) { return fail(503, String(e.message || e).slice(0, 120)); }
 }
 
 // ── watchlist (Supabase, the same table the Streamlit app uses) ──
@@ -1964,6 +2008,7 @@ export default {
       if (p === "/api/gift") return gift(ctx);
       if (p === "/api/feed") return feed(url, ctx);
       if (p === "/api/search") return search(url, ctx);
+      if (p === "/api/symbols") return symbolsApi(env, ctx);
       if (p === "/api/screener") return screener(url, ctx);
       if (p === "/api/screener/peers") return screenerPeers(url, ctx);
       if (p === "/api/screener/holders") return screenerHolders(url, ctx);
