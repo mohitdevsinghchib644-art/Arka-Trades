@@ -334,26 +334,51 @@ def run_flow(out: Path, E=None, fpi_n: int = 48, choice=FLOW_DEFAULT, tag: str =
     return written
 
 
-def run_names(out: Path) -> list:
-    """{SYMBOL: company name} from NSE's equity list (EQUITY_L.csv), the list the classic app's search and news use."""
+def names_from_csv(text: str) -> dict:
+    """{SYMBOL: name} from one of NSE's lists. The column names differ between lists (SYMBOL / Symbol, NAME OF COMPANY / NAME_OF_COMPANY / Security Name),
+    so the symbol column and the best name column are found by their words."""
     import io
+    df = pd.read_csv(io.StringIO(text), dtype=str)
+    cols = {str(c).strip().upper().replace("_", " "): c for c in df.columns}
+    sym = next((cols[k] for k in cols if k == "SYMBOL"), None) or next((cols[k] for k in cols if "SYMBOL" in k), None)
+    pref = ["NAME OF COMPANY", "SECURITY NAME", "SECURITYNAME", "COMPANY NAME", "NAME"]
+    name = next((cols[k] for p in pref for k in cols if k == p), None) or next((cols[k] for k in cols if "NAME" in k), None)
+    if sym is None or name is None:
+        return {}
+    return {str(a).strip().upper(): " ".join(str(b).split()) for a, b in zip(df[sym], df[name]) if str(a).strip() and str(b).strip() and str(b).strip().lower() != "nan"}
+
+
+def run_names(out: Path) -> list:
+    """{SYMBOL: company name} from NSE's lists: the main board (EQUITY_L.csv), then SME shares and ETFs (stage 66), the list the app's search uses."""
     import requests
     out.mkdir(parents=True, exist_ok=True)
-    for u in ("https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv", "https://archives.nseindia.com/content/equities/EQUITY_L.csv"):
-        try:
-            r = requests.get(u, headers={"User-Agent": qd.UA, "Accept": "text/csv,*/*"}, timeout=20)
-            if r.status_code == 200 and "SYMBOL" in r.text[:300].upper():
-                df = pd.read_csv(io.StringIO(r.text), dtype=str)
-                df.columns = [str(c).strip().upper() for c in df.columns]
-                name_col = next(c for c in df.columns if "NAME" in c)
-                names = {str(a).strip().upper(): str(b).strip() for a, b in zip(df["SYMBOL"], df[name_col]) if str(a).strip() and str(b).strip()}
-                if len(names) > 500:
-                    (out / "names.json").write_text(json.dumps(names, separators=(",", ":")))
-                    print(f"names.json: {len(names)} companies")
-                    return ["names.json"]
-        except Exception as exc:
-            print(f"names: {u} failed ({exc})", file=sys.stderr)
-    return []
+    lists = [("main board", ("https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv", "https://archives.nseindia.com/content/equities/EQUITY_L.csv"), 500),
+             ("SME", ("https://nsearchives.nseindia.com/emerge/corporates/content/SME_EQUITY_L.csv", "https://archives.nseindia.com/emerge/corporates/content/SME_EQUITY_L.csv"), 50),
+             ("ETF", ("https://nsearchives.nseindia.com/content/equities/eq_etfseclist.csv", "https://archives.nseindia.com/content/equities/eq_etfseclist.csv"), 20)]
+    names, main_ok = {}, False
+    for label, urls, least in lists:
+        got = {}
+        for u in urls:
+            try:
+                r = requests.get(u, headers={"User-Agent": qd.UA, "Accept": "text/csv,*/*"}, timeout=20)
+                if r.status_code == 200 and "SYMBOL" in r.text[:400].upper():
+                    got = names_from_csv(r.text)
+                    if len(got) >= least:
+                        break
+            except Exception as exc:
+                print(f"names: {label} {u} failed ({exc})", file=sys.stderr)
+        if len(got) >= least:
+            for k, v in got.items():
+                names.setdefault(k, v)                                # the main board's name wins when a symbol is in two lists
+            main_ok = main_ok or label == "main board"
+            print(f"names: {len(got)} from the {label} list")
+        else:
+            print(f"names: the {label} list could not be read this time", file=sys.stderr)
+    if not main_ok:                                                   # without the main board the old file is better than a short one
+        return []
+    (out / "names.json").write_text(json.dumps(names, separators=(",", ":")))
+    print(f"names.json: {len(names)} companies and funds")
+    return ["names.json"]
 
 
 def run_delivery(out: Path, sessions: int = 260, max_new: int = 330) -> list:
