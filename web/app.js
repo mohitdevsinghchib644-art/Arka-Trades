@@ -233,7 +233,7 @@ function renderShell() {
     <nav class="nav"><a class="brand only-d" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
       ${NAVG.map(([g, keys]) => (g ? `<div class="navg">${g}</div>` : "") + keys.filter((k) => k !== "portfolio" || isAdmin()).map((k) => { const [, n, d, mob] = TABS.find((t) => t[0] === k); return `<a href="#/${k}" data-tab="${k}" data-tip="${n}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`; }).join("")).join("")}
       <button class="navx only-d" data-act="navmini" aria-label="Collapse or expand the side bar" title="Collapse or expand the side bar ( [ )"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span>Collapse</span><kbd>[</kbd></button>
-      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 68</div></nav></div>`;
+      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 69</div></nav></div>`;
 }
 function paint() {
   const main = $("#main"); if (!main || !S.me) return;
@@ -437,9 +437,24 @@ function renderLogin(err = "") {
 async function start() {
   AC.applyLayout(); renderShell(); route(); loadWatchlist(); loadSignals(); MD.load(); if (isAdmin()) loadPortfolio(); AL.start();
 }
+// stage 69: the opening screen (index.html) stays until we know who you are; if the site cannot be reached it says so and tries again
+const SPL_HEAD = '<div class="spl-b"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></div>';
+let bootTry = 0, bootTimer = 0;
 async function boot() {
-  try { S.me = await api("/api/me"); start(); } catch { /* the sign-in screen is already showing */ }
+  clearTimeout(bootTimer);
+  try { S.me = await api("/api/me"); bootTry = 0; start(); }
+  catch (er) {
+    if (S.me === null && $("#app .login")) return;          // signed out: the sign-in screen is showing
+    const wait = Math.min(30, 3 * 2 ** bootTry++), off = navigator.onLine === false;
+    $("#app").innerHTML = `<div class="splash" role="alert">${SPL_HEAD}<p>${off ? "You are offline. Arka Trades will open when the connection is back." : "Arka Trades could not be reached: " + esc(/fetch|network|load failed/i.test(er.message || "") ? "the connection failed" : er.message || "the connection failed") + "."}<br>Trying again in ${wait} seconds.</p><button type="button" id="spl-retry">Try again now</button></div>`;
+    $("#spl-retry").addEventListener("click", retryBoot); bootTimer = setTimeout(retryBoot, wait * 1000);
+  }
 }
+function retryBoot() {
+  clearTimeout(bootTimer); if (S.me) return;
+  $("#app").innerHTML = `<div class="splash" role="status">${SPL_HEAD}<span class="spl-bar" aria-hidden="true"><i></i></span><p>Connecting…</p></div>`; boot();
+}
+window.addEventListener("online", () => { if (!S.me && $("#spl-retry")) retryBoot(); });
 
 // ── events ──
 const formErr = (form, msg) => { const el = form.querySelector(".err"); if (el) el.textContent = msg; const b = form.querySelector("button[type=submit]"); if (b) b.disabled = false; };

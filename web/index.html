@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0F131A">
+<meta name="theme-color" content="#090B0F">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Arka Trades</title>
@@ -12,11 +12,66 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/app.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<!-- stage 69: the opening screen, drawn before the app's code arrives -->
+<style>
+html,body{margin:0;background:#090B0F;color:#ECEFF3}
+.splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font:700 15px/1 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.14em}
+.splash .spl-b{display:flex;align-items:center;gap:10px}
+.splash img{width:34px;height:34px;border-radius:9px}
+.splash .spl-b i{font-style:normal;font-weight:400;color:#A2AAB8}
+.splash .spl-bar{width:132px;height:2px;border-radius:2px;background:#1C2129;overflow:hidden}
+.splash .spl-bar i{display:block;width:40%;height:100%;border-radius:2px;background:#F5A524;animation:spl 1.15s cubic-bezier(.45,0,.55,1) infinite}
+.splash p{margin:0;font-weight:450;font-size:13px;letter-spacing:0;color:#7E8898;text-align:center;line-height:1.5;max-width:300px}
+.splash button{font:600 13px Inter,system-ui,sans-serif;letter-spacing:0;color:#090B0F;background:#F5A524;border:0;border-radius:9px;padding:9px 18px;cursor:pointer}
+@keyframes spl{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+@media (prefers-reduced-motion:reduce){.splash .spl-bar i{animation:none;width:100%;opacity:.45}}
+</style>
+<!--preload-->
+<!-- stage 69: every module the app needs, fetched together (made by preload.py; a missing line only means that file loads a moment later) -->
+<link rel="modulepreload" href="/app.js">
+<link rel="modulepreload" href="/portfolio.js">
+<link rel="modulepreload" href="/pf.js">
+<link rel="modulepreload" href="/watchlist.js">
+<link rel="modulepreload" href="/desk.js">
+<link rel="modulepreload" href="/model.js">
+<link rel="modulepreload" href="/regime.js">
+<link rel="modulepreload" href="/home.js">
+<link rel="modulepreload" href="/flow.js">
+<link rel="modulepreload" href="/news.js">
+<link rel="modulepreload" href="/stock.js">
+<link rel="modulepreload" href="/scan.js">
+<link rel="modulepreload" href="/btlab.js">
+<link rel="modulepreload" href="/arkaai.js">
+<link rel="modulepreload" href="/brief.js">
+<link rel="modulepreload" href="/account.js">
+<link rel="modulepreload" href="/alerts.js">
+<link rel="modulepreload" href="/oflow.js">
+<link rel="modulepreload" href="/symbols.js">
+<link rel="modulepreload" href="/dom.js">
+<link rel="modulepreload" href="/research.js">
+<link rel="modulepreload" href="/sympick.js">
+<link rel="modulepreload" href="/charts.js">
+<link rel="modulepreload" href="/wlengine.js">
+<link rel="modulepreload" href="/rsengine.js">
+<link rel="modulepreload" href="/deskview.js">
+<link rel="modulepreload" href="/omview.js">
+<link rel="modulepreload" href="/hdchart.js">
+<link rel="modulepreload" href="/fpi.js">
+<link rel="modulepreload" href="/newsengine.js">
+<link rel="modulepreload" href="/screener.js">
+<link rel="modulepreload" href="/scanengine.js">
+<link rel="modulepreload" href="/scanrun.js">
+<link rel="modulepreload" href="/btengine.js">
+<link rel="modulepreload" href="/setuplang.js">
+<link rel="modulepreload" href="/arkaengine.js">
+<link rel="modulepreload" href="/ofmath.js">
+<!--/preload-->
 </head>
 <body>
-<div id="app"></div>
+<div id="app"><div class="splash" role="status" aria-live="polite"><div class="spl-b"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></div><span class="spl-bar" aria-hidden="true"><i></i></span><p class="spl-m">Loading the market terminal</p></div></div>
+<!-- stage 69: the style sheet comes after the opening screen, so that screen can show while it downloads; the app's code still waits for it -->
+<link rel="stylesheet" href="/app.css">
 <div id="sheet"></div>
 <div id="toast"></div>
 <noscript>Arka Trades needs JavaScript.</noscript>
