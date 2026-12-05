@@ -17,6 +17,7 @@ import * as AC from "./account.js";
 import * as AL from "./alerts.js";
 import * as OF from "./oflow.js";
 import * as SY from "./symbols.js";                       // stage 66: the whole NSE list, searched in the browser
+import { morph } from "./dom.js";                         // stage 67: every page updates in place
 import "./sympick.js";                                    // stage 66: the suggestion list under every stock box
 const CLASSIC = "https://arka-trades-1.streamlit.app";       // the Streamlit app, for sections that have not moved yet
 const $ = (s) => document.querySelector(s);
@@ -231,7 +232,7 @@ function renderShell() {
     <nav class="nav"><a class="brand only-d" href="#/home"><img src="/icon-180.png" alt="">ARKA <i>TRADES</i></a>
       ${NAVG.map(([g, keys]) => (g ? `<div class="navg">${g}</div>` : "") + keys.filter((k) => k !== "portfolio" || isAdmin()).map((k) => { const [, n, d, mob] = TABS.find((t) => t[0] === k); return `<a href="#/${k}" data-tab="${k}" data-tip="${n}"${mob ? "" : ' class="only-d"'}>${icon(d)}<span>${n}</span></a>`; }).join("")).join("")}
       <button class="navx only-d" data-act="navmini" aria-label="Collapse or expand the side bar" title="Collapse or expand the side bar ( [ )"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span>Collapse</span><kbd>[</kbd></button>
-      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 66</div></nav></div>`;
+      <div class="who">Signed in as <b>${esc(AC.displayName())}</b><br>New app · stage 67</div></nav></div>`;
 }
 function paint() {
   const main = $("#main"); if (!main || !S.me) return;
@@ -241,7 +242,7 @@ function paint() {
   const ae = document.activeElement;                       // typing in a Portfolio box: leave the page alone so the cursor stays put
   if (ae && main.contains(ae) && ((ae.dataset.pf && ae.tagName === "INPUT") || (ae.dataset.fd && ae.tagName === "INPUT") || (ae.dataset.md && ae.tagName === "INPUT" && ae.type !== "checkbox") || (ae.form && ae.form.dataset && ae.form.dataset.mdfill) || (ae.dataset.sc && /INPUT|TEXTAREA/.test(ae.tagName)) || (ae.dataset.bx && /INPUT|TEXTAREA/.test(ae.tagName)) || (ae.dataset.aa && /INPUT|TEXTAREA/.test(ae.tagName)) || (S.tab === "account" && /INPUT|TEXTAREA/.test(ae.tagName)) || (S.tab === "portfolio" && /INPUT|TEXTAREA/.test(ae.tagName) && ae.closest("form"))) && !/range|checkbox|file/.test(ae.type)) { if (S.sheet && !typingInSheet()) paintSheet(); return; }
   const keep = ae && main.contains(ae) && ae.dataset && (ae.dataset.nw || ae.dataset.rs === "find" || ae.dataset.wl === "q") ? [ae.dataset.nw ? "nw" : ae.dataset.wl ? "wl" : "rs", ae.dataset.nw || ae.dataset.wl || ae.dataset.rs, ae.selectionStart, ae.selectionEnd] : null;
-  const ent = S.enter || main.classList.contains("enter"); if (S.enter && main.classList.contains("enter")) { main.classList.remove("enter"); void main.offsetWidth; }      // restart the entrance when the page changes again mid-way
+  const fresh = !!S.enter, ent = S.enter || main.classList.contains("enter"); if (S.enter && main.classList.contains("enter")) { main.classList.remove("enter"); void main.offsetWidth; }      // restart the entrance when the page changes again mid-way
   main.className = (withRail ? "rail" : ["home", "portfolio", "oflow", "regime", "flow", "news", "s", "signals", "screener", "backtest", "arka"].includes(S.tab) ? "wide" : "") + (ent ? " enter" : ""); S.enter = false;
   if (!main.dataset.ae) { main.dataset.ae = "1"; main.addEventListener("animationend", (e) => { if (e.target === main) main.classList.remove("enter"); }); }
   paintStrip();
@@ -250,14 +251,18 @@ function paint() {
   if (newsSide) {                                         // Home and the stock page on a wide screen: the news panel on the right (Streamlit's news rail)
     let wrap = main.querySelector(":scope > .nr-wrap");
     if (!wrap || wrap.dataset.show !== String(showNews)) { main.innerHTML = `<div class="nr-wrap${showNews ? " on" : ""}" data-show="${showNews}">${showNews ? "" : '<button class="nr-show" data-act="nrshow" title="Show the news panel"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2"/><path d="M8 9h5M8 13h5"/></svg>Show news</button>'}<div id="nr-main"></div>${showNews ? '<aside id="nr-rail"></aside>' : ""}</div>`; wrap = main.firstElementChild; }
+    main.dataset.pg = "news-wrap";                         // the wrap is not a page: the next page after it is drawn fresh
     const pm = wrap.querySelector("#nr-main");
-    if (S.tab === "s") SK.paintInto(pm); else pm.innerHTML = PAGES[S.tab]();
-    if (showNews) wrap.querySelector("#nr-rail").innerHTML = NW.rail(S.tab === "s" ? S.sk.sym : "", S.tab === "s" && S.nw.rmode === "SECURITY" ? SK.newsFor(S.sk.sym) : null);
-  } else if (S.tab === "s") SK.paintInto(main); else main.innerHTML = PAGES[S.tab]() + (withRail ? rail() : "");
+    if (S.tab === "s") SK.paintInto(pm); else put(pm, S.tab, PAGES[S.tab](), fresh);
+    if (showNews) { const rl = wrap.querySelector("#nr-rail"), rh = NW.rail(S.tab === "s" ? S.sk.sym : "", S.tab === "s" && S.nw.rmode === "SECURITY" ? SK.newsFor(S.sk.sym) : null); if (rl.dataset.pg === "rail") morph(rl, rh); else { rl.innerHTML = rh; rl.dataset.pg = "rail"; } }
+  } else if (S.tab === "s") { SK.paintInto(main); main.dataset.pg = "s"; } else put(main, S.tab, PAGES[S.tab]() + (withRail ? rail() : ""), fresh);
   window.scrollTo(0, y);
   if (keep) { const el = main.querySelector(`[data-${keep[0]}="${keep[1]}"]`); if (el) { el.focus(); try { el.setSelectionRange(keep[2], keep[3]); } catch { /* not a text box */ } } }
   if (S.sheet && !typingInSheet()) paintSheet();
 }
+// Stage 67: the page on screen and a repaint of the same page are compared and only the differences change (dom.js), so hover, focus, scroll
+// inside panels, open sections and the charts stay as they are. A new page, or the first paint after a change of page, is drawn fresh.
+function put(el, key, html, fresh) { if (!fresh && el.dataset.pg === key) morph(el, html); else { el.innerHTML = html; el.dataset.pg = key; } }
 const railPref = () => { try { return localStorage.getItem("arka_news_rail") !== "off"; } catch { return true; } };
 const typingInSheet = () => { const a = document.activeElement; return !!(a && $("#sheet").contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName)); };
 function route() {

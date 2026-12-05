@@ -91,6 +91,7 @@ const height = (S) => (small() ? S.hm : S.h);
 export function hd(key, spec) {                             // the HTML slot for a chart; the engine fills it right after the page paints
   SPECS.set(key, spec); if (SPECS.size > 240) for (const k of SPECS.keys()) { if (SPECS.size <= 160) break; if (!REG.has(k)) SPECS.delete(k); }
   const c = REG.get(key), h = (small() ? spec.hm || spec.h || 240 : spec.h || 300) + 24;
+  if (c && c.slot && c.slot.isConnected) { RESPEC.set(key, spec); if (!respecQ) { respecQ = true; queueMicrotask(respec); } }      // stage 67: an in-place repaint keeps the slot, so the new data goes in here
   return `<div class="hdc-slot" data-hd="${esc(key)}" style="min-height:${c && c.lastH ? c.lastH : h}px"></div>`;
 }
 
@@ -122,7 +123,7 @@ class Chart {
   }
   mount(slot, spec) {
     const S0 = norm(spec); if (!S0.N) { slot.innerHTML = '<div class="note">Not enough history for a chart yet.</div>'; slot.style.minHeight = ""; return; }
-    const prev = this.spec, S = (this.spec = S0), same = prev && prev.ident === S.ident;
+    const prev = this.spec, S = (this.spec = S0), same = prev && prev.ident === S.ident; this.rawSpec = spec;
     if (!same) { this.view = null; this.touched = false; this.hover = null; this.sticky = false; this.scaleW = 0; this.hidden = S.kind ? hiddenOf(S.kind, S.hide) : new Set(S.hide || []); }
     else if (this.view) {                                    // fresh data under the same chart (a new candle, a window that slid forward): stay where the reader was
       const at = (i) => { const t = prev.T[clamp(Math.round(i), 0, prev.N - 1)].raw; if (S.T[Math.round(i)] && S.T[Math.round(i)].raw === t) return Math.round(i); for (let j = S.N - 1; j >= 0; j--) if (S.T[j].raw === t) return j; return -1; };
@@ -492,6 +493,14 @@ const lastFin = (v) => { for (let i = v.length - 1; i >= 0; i--) if (fin(v[i])) 
 const lastIdx = (v, from) => { for (let i = Math.min(from, v.length - 1); i >= 0; i--) if (fin(v[i])) return i; return -1; };
 
 // ── putting charts into their slots ──
+// Stage 67: pages are updated in place, so a chart's slot usually stays where it is; its new data is handed over right after the repaint.
+// (When a page is drawn fresh the old slot is gone by then, and scan() below mounts the chart in the new one, as before.)
+const RESPEC = new Map(); let respecQ = false;
+function respec() {
+  respecQ = false; const todo = [...RESPEC]; RESPEC.clear();
+  for (const [key, spec] of todo) { const c = REG.get(key); if (!c || !c.slot || !c.slot.isConnected || c.slot.dataset.hd !== key || c.rawSpec === spec) continue;
+    try { c.mount(c.slot, spec); } catch (e) { console.error("chart", key, e); } }
+}
 function scan() {
   const now = Date.now();
   const fresh = new Map(); document.querySelectorAll(".hdc-slot:not([data-on])").forEach((slot) => { slot.dataset.on = "1"; const k = slot.dataset.hd, have = fresh.get(k); if (!have || (!have.getClientRects().length && slot.getClientRects().length)) fresh.set(k, slot); });      // a page may print one chart twice (a phone copy and a desktop copy): the one on screen gets it

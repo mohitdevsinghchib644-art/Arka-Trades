@@ -31,6 +31,7 @@ function node(x, y) {
   }
   if (x.nodeType !== 1) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; return; }
   if (keepWhole(x, y)) return;
+  if (x.classList.contains("hdc-slot") || (y.classList && y.classList.contains("hdc-slot"))) { x.replaceWith(y); return; }      // stage 67: another chart in this place: a fresh slot, so it mounts
   if (x.tagName === "CANVAS") { if (x.width !== y.width || x.height !== y.height) x.replaceWith(y); return; }
   attrs(x, y);
   const tag = x.tagName;
@@ -45,7 +46,6 @@ function attrs(x, y) {
   for (const { name } of [...x.attributes]) {
     if (y.hasAttribute(name)) continue;
     if (name === "open" && x.tagName === "DETAILS") continue;           // the reader opened it: keep it open
-    if (name === "data-on" && x.classList.contains("hdc-slot")) continue;
     if (name === "class" && x.classList.contains("tk")) continue;
     x.removeAttribute(name);
   }
