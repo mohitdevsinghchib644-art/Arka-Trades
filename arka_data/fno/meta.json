@@ -1,6 +1,6 @@
 {
- "chain_date": "2026-12-10",
- "ban_for": "11-DEC-2026",
+ "chain_date": "2026-12-11",
+ "ban_for": "14-DEC-2026",
  "ban": [
   "AMBUJACEM",
   "APLAPOLLO",
@@ -9,9 +9,9 @@
   "SAIL"
  ],
  "v": 1,
- "asof": "2026-12-10",
+ "asof": "2026-12-11",
  "first": "2016-11-07",
- "days": 2492,
- "participant_days": 2246,
- "built": "2026-12-11T14:09:24+05:30"
+ "days": 2493,
+ "participant_days": 2247,
+ "built": "2026-12-11T22:38:03+05:30"
 }
