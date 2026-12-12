@@ -1,8 +1,8 @@
 {
- "built": "2026-12-05T12:30Z",
+ "built": "2026-12-12T18:50Z",
  "source": "Yahoo Finance (yfinance)",
  "symbols": 218,
- "results": 11537,
+ "results": 11539,
  "median_per_symbol": 59,
  "first": "2002-02-26",
  "by_year": {
@@ -19,7 +19,7 @@
   "2012": 394,
   "2013": 508,
   "2014": 513,
-  "2015": 526,
+  "2015": 527,
   "2016": 550,
   "2017": 590,
   "2018": 628,
@@ -32,7 +32,7 @@
   "2025": 817,
   "2026": 835
  },
- "with_surprise": 11098,
+ "with_surprise": 11099,
  "none": [
   "FORCEMOT",
   "GVT&D",
