@@ -1,17 +1,16 @@
 {
- "chain_date": "2026-12-14",
- "ban_for": "15-DEC-2026",
+ "chain_date": "2026-12-15",
+ "ban_for": "16-DEC-2026",
  "ban": [
   "AMBUJACEM",
-  "APLAPOLLO",
   "KAYNES",
   "MANAPPURAM",
   "SAIL"
  ],
  "v": 1,
- "asof": "2026-12-14",
+ "asof": "2026-12-15",
  "first": "2016-11-07",
- "days": 2494,
- "participant_days": 2248,
- "built": "2026-12-15T17:06:12+05:30"
+ "days": 2495,
+ "participant_days": 2249,
+ "built": "2026-12-15T18:57:40+05:30"
 }
