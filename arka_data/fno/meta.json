@@ -1,16 +1,17 @@
 {
- "chain_date": "2026-12-16",
- "ban_for": "17-DEC-2026",
+ "chain_date": "2026-12-17",
+ "ban_for": "18-DEC-2026",
  "ban": [
   "AMBUJACEM",
+  "BANDHANBNK",
   "KAYNES",
   "MANAPPURAM",
   "SAIL"
  ],
  "v": 1,
- "asof": "2026-12-16",
+ "asof": "2026-12-17",
  "first": "2016-11-07",
- "days": 2496,
- "participant_days": 2250,
- "built": "2026-12-17T05:00:35+05:30"
+ "days": 2497,
+ "participant_days": 2251,
+ "built": "2026-12-17T20:05:57+05:30"
 }
