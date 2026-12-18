@@ -1,0 +1,73 @@
+{
+ "regime": {
+  "built": "2026-12-19T01:38+05:30",
+  "files": [
+   "regime_nifty500.json",
+   "regime_nifty200.json",
+   "regime_nifty100.json"
+  ],
+  "now": {
+   "Nifty 500": {
+    "state": "Confirmed uptrend",
+    "score": 69.4309,
+    "asof": "2026-12-17",
+    "exposure": 100
+   },
+   "Nifty 200": {
+    "state": "Confirmed uptrend",
+    "score": 73.1471,
+    "asof": "2026-12-17",
+    "exposure": 100
+   },
+   "Nifty 100": {
+    "state": "Confirmed uptrend",
+    "score": 77.8362,
+    "asof": "2026-12-17",
+    "exposure": 100
+   }
+  }
+ },
+ "flow": {
+  "built": "2026-12-19T01:49+05:30",
+  "asof": "2026-12-17",
+  "files": [
+   "flow.json",
+   "flow_sectors.json"
+  ],
+  "top": [
+   {
+    "sector": "Pharmaceuticals",
+    "action": "Rotate in"
+   },
+   {
+    "sector": "Aerospace & Defence",
+    "action": "Rotate in"
+   },
+   {
+    "sector": "Capital Markets",
+    "action": "Rotate in"
+   },
+   {
+    "sector": "Hotels & Travel",
+    "action": "Hold"
+   },
+   {
+    "sector": "Textiles & Apparel",
+    "action": "Hold"
+   },
+   {
+    "sector": "Gas Distribution",
+    "action": "Hold"
+   },
+   {
+    "sector": "Logistics & Shipping",
+    "action": "Hold"
+   },
+   {
+    "sector": "Airlines, Ports & Airports",
+    "action": "Hold"
+   }
+  ],
+  "regime": "Neutral"
+ }
+}
