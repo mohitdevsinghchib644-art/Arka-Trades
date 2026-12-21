@@ -10,3 +10,5 @@ date,book,action,sym,price,stop,note
 2026-12-15,swing,SELL,TFCILTD,165.4,,Closed above the 5-day average
 2026-12-16,swing,BUY,NEOGEN,2435.16,1996.94,next open
 2026-12-17,swing,SELL,PCJEWELLER,13.58,,Closed above the 5-day average
+2026-12-21,leaders,BUY,TFCILTD,168.56,,next open
+2026-12-21,swing,BUY,MAHABANK,88.25,76.11,next open
