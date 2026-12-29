@@ -21,3 +21,5 @@ date,book,action,sym,price,stop,note
 2026-12-28,swing,BUY,BBOX,884.07,704.85,next open
 2026-12-28,swing,BUY,PTCIL,23132.42,20057.49,next open
 2026-12-28,swing,SELL,SOUTHBANK,47.15,,Closed above the 5-day average
+2026-12-29,swing,BUY,AZAD,2497.69,2207.6,next open
+2026-12-29,swing,SELL,MAHABANK,83.47,,Time limit
