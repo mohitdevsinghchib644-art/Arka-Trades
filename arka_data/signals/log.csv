@@ -26,3 +26,6 @@ date,book,action,sym,price,stop,note
 2026-12-30,swing,BUY,TFCILTD,125.93,99.93,next open
 2026-12-30,swing,BUY,SHREEJISPG,765.55,637.89,next open
 2026-12-30,swing,SELL,PTCIL,23880.28,,Closed above the 5-day average
+2026-12-31,swing,BUY,SBC,59.48,45.41,next open
+2026-12-31,swing,SELL,BBOX,910.17,,Closed above the 5-day average
+2026-12-31,swing,STOPPED,TFCILTD,100.83548116591518,,stop hit during the session
