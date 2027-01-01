@@ -1,13 +1,13 @@
 {
- "chain_date": "2026-12-31",
- "ban_for": "01-JAN-2027",
+ "chain_date": "2027-01-01",
+ "ban_for": "04-JAN-2027",
  "ban": [
   "SAIL"
  ],
  "v": 1,
- "asof": "2026-12-31",
+ "asof": "2027-01-01",
  "first": "2016-11-07",
- "days": 2506,
- "participant_days": 2260,
- "built": "2027-01-01T04:17:45+05:30"
+ "days": 2507,
+ "participant_days": 2261,
+ "built": "2027-01-02T02:55:18+05:30"
 }
