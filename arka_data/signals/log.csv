@@ -29,3 +29,4 @@ date,book,action,sym,price,stop,note
 2026-12-31,swing,BUY,SBC,59.48,45.41,next open
 2026-12-31,swing,SELL,BBOX,910.17,,Closed above the 5-day average
 2026-12-31,swing,STOPPED,TFCILTD,100.83548116591518,,stop hit during the session
+2027-01-01,swing,BUY,STYLEBAAZA,448.82,322.34,next open
