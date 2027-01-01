@@ -1,0 +1,74 @@
+{
+ "regime": {
+  "built": "2027-01-02T03:42+05:30",
+  "files": [
+   "regime_nifty500.json",
+   "regime_nifty200.json",
+   "regime_nifty100.json"
+  ],
+  "now": {
+   "Nifty 500": {
+    "state": "Confirmed uptrend",
+    "score": 56.0391,
+    "asof": "2026-12-31",
+    "exposure": 100
+   },
+   "Nifty 200": {
+    "state": "Confirmed uptrend",
+    "score": 57.9863,
+    "asof": "2026-12-31",
+    "exposure": 100
+   },
+   "Nifty 100": {
+    "state": "Confirmed uptrend",
+    "score": 64.1209,
+    "asof": "2026-12-31",
+    "exposure": 100
+   }
+  }
+ },
+ "flow": {
+  "built": "2027-01-02T03:44+05:30",
+  "asof": "2026-12-31",
+  "files": [
+   "flow.json",
+   "flow_sectors.json",
+   "flow_fpi.json"
+  ],
+  "top": [
+   {
+    "sector": "Capital Markets",
+    "action": "Hold"
+   },
+   {
+    "sector": "Gas Distribution",
+    "action": "Hold"
+   },
+   {
+    "sector": "Pharmaceuticals",
+    "action": "Hold"
+   },
+   {
+    "sector": "Aerospace & Defence",
+    "action": "Hold"
+   },
+   {
+    "sector": "Textiles & Apparel",
+    "action": "Hold"
+   },
+   {
+    "sector": "Logistics & Shipping",
+    "action": "Hold"
+   },
+   {
+    "sector": "FMCG",
+    "action": "Hold"
+   },
+   {
+    "sector": "Alcoholic Beverages",
+    "action": "Hold"
+   }
+  ],
+  "regime": "Neutral"
+ }
+}
